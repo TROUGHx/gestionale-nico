@@ -145,15 +145,16 @@ export default function DisponibilitaSettimana({
           <span className="pomello" />
         </button>
         <div className="testo">
-          <strong>
+          <strong>Accetta le prenotazioni in automatico</strong>
+          <span className={`stato ${autoConferma ? "acceso" : ""}`}>
             {autoConferma
-              ? "Le prenotazioni entrano da sole in agenda"
-              : "Le prenotazioni aspettano la tua conferma"}
-          </strong>
+              ? "Acceso: chi prenota entra dritto in agenda, senza passare da te."
+              : "Spento: ogni richiesta arriva in Richieste e la accetti tu."}
+          </span>
           <span className="hint">
             {autoConferma
-              ? "Chi prenota occupa subito il posto e finisce fra i tuoi clienti. Comodo, ma non puoi filtrare chi entra."
-              : "Ogni richiesta arriva in Richieste e decidi tu. Finché non rispondi, il posto resta impegnato."}
+              ? "Più comodo, ma non puoi filtrare chi entra."
+              : "Finché non rispondi, il posto resta impegnato e non lo vede nessun altro."}
           </span>
         </div>
       </form>

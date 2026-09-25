@@ -134,9 +134,31 @@ export default function PrenotaClient({
             : `Scegli una fascia libera e manda la richiesta. Ti confermerà ${nomePt || "il trainer"}: finché non lo fa, il posto non è tuo.`}
         </p>
 
+        {disponibili.every((f) => passata(f.giorno, f.ora)) ? (
+          <div className="card empty">
+            <h3>Niente di libero in questa settimana</h3>
+            <p>
+              {indice < settimane.length - 1
+                ? "Gli orari di questa settimana sono già passati: guarda la settimana prossima."
+                : "Non ci sono altre fasce prenotabili al momento."}
+            </p>
+            {indice < settimane.length - 1 ? (
+              <button
+                className="btn primary"
+                type="button"
+                onClick={() => setIndice((i) => i + 1)}
+              >
+                Vai alla settimana dopo
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
         {DAYS.map((nome, g) => {
+          // Le fasce gia' passate non si mostrano affatto: a chi prenota non
+          // servono, e un giorno fatto solo di orari scaduti e' rumore.
           const delGiorno = disponibili
-            .filter((f) => f.giorno === g)
+            .filter((f) => f.giorno === g && !passata(g, f.ora))
             .sort((a, b) => minuti(a.ora) - minuti(b.ora));
           if (!delGiorno.length) return null;
 
@@ -149,7 +171,6 @@ export default function PrenotaClient({
               </header>
               {delGiorno.map((f) => {
                 const liberi = postiLiberi(g, f.ora, f.posti);
-                const fuoriTempo = passata(g, f.ora);
                 const pieno = liberi === 0;
 
                 return (
@@ -157,7 +178,7 @@ export default function PrenotaClient({
                     key={f.id}
                     type="button"
                     className="slot"
-                    disabled={pieno || fuoriTempo}
+                    disabled={pieno}
                     onClick={() =>
                       setScelta({ settimana, giorno: g, ora: f.ora, durata: f.durata })
                     }
@@ -168,13 +189,11 @@ export default function PrenotaClient({
                         {f.ora}–{orario(minuti(f.ora) + f.durata)} · {f.durata} min
                       </span>
                       <span className="m">
-                        {fuoriTempo
-                          ? "orario passato"
-                          : pieno
-                            ? "al completo"
-                            : f.posti === 1
-                              ? "libero"
-                              : `${liberi} ${liberi === 1 ? "posto" : "posti"} su ${f.posti}`}
+                        {pieno
+                          ? "al completo"
+                          : f.posti === 1
+                            ? "libero"
+                            : `${liberi} ${liberi === 1 ? "posto" : "posti"} su ${f.posti}`}
                       </span>
                       {(() => {
                         const ci = nomi[`${settimana}|${g}|${f.ora}`] ?? [];
@@ -187,7 +206,7 @@ export default function PrenotaClient({
                         );
                       })()}
                     </span>
-                    {!pieno && !fuoriTempo ? <span className="scegli">Prenota</span> : null}
+                    {pieno ? null : <span className="scegli">Prenota</span>}
                   </button>
                 );
               })}

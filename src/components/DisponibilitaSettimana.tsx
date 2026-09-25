@@ -98,8 +98,10 @@ export default function DisponibilitaSettimana({
     <div className={dentroFinestra ? "" : "card"} style={dentroFinestra ? undefined : { padding: 14, marginTop: 14 }}>
       {dentroFinestra ? null : <h2 style={{ fontSize: 16 }}>Prenotazioni dal link pubblico</h2>}
       <p className="hint" style={{ marginTop: dentroFinestra ? 0 : 5 }}>
-        Chi apre il link si registra, poi vede solo queste fasce e quanti posti restano.
-        Nomi, numeri e allenamenti dei tuoi clienti non compaiono mai.
+        Chi apre il link si registra, poi vede queste fasce, quanti posti restano e chi si
+        è già prenotato in ciascuna, come nome e iniziale del cognome («Marco R.»).
+        Restano fuori telefoni, email, note e gli allenamenti in fasce diverse da quella
+        che sta guardando.
       </p>
 
       {/* ---- il link ---- */}

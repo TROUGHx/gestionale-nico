@@ -16,7 +16,7 @@ import {
   tokenUtente,
   utenteDalToken,
 } from "@/lib/utenti";
-import { addGiorni, chiaveSettimana, iso, lunediDaChiave } from "@/lib/date";
+import { addGiorni, chiaveSettimana, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
 import { type Config } from "@/lib/types";
 
 function id() {
@@ -171,16 +171,18 @@ export async function salvaConfig(form: FormData) {
     oraInizio: Math.min(23, Math.max(0, Number(form.get("oraInizio") ?? 7))),
     oraFine: Math.min(24, Math.max(1, Number(form.get("oraFine") ?? 22))),
     template: String(form.get("template") ?? "").slice(0, 2000),
+    autoConferma: form.get("autoConferma") === "on",
   };
   if (cfg.oraFine <= cfg.oraInizio) cfg.oraFine = cfg.oraInizio + 1;
 
   await sql()`
-    insert into config (id, nome_pt, prefisso, ora_inizio, ora_fine, template)
-    values (1, ${cfg.nomePt}, ${cfg.prefisso}, ${cfg.oraInizio}, ${cfg.oraFine}, ${cfg.template})
+    insert into config (id, nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma)
+    values (1, ${cfg.nomePt}, ${cfg.prefisso}, ${cfg.oraInizio}, ${cfg.oraFine},
+            ${cfg.template}, ${cfg.autoConferma})
     on conflict (id) do update set
       nome_pt = excluded.nome_pt, prefisso = excluded.prefisso,
       ora_inizio = excluded.ora_inizio, ora_fine = excluded.ora_fine,
-      template = excluded.template
+      template = excluded.template, auto_conferma = excluded.auto_conferma
   `;
   revalidatePath("/", "layout");
 }
@@ -258,16 +260,66 @@ export async function annullaInvio(form: FormData) {
 
 /* ---------------- disponibilita' (le fasce che il trainer apre) ---------------- */
 
-export async function salvaDisponibilita(form: FormData) {
-  const giorno = Math.min(6, Math.max(0, Number(form.get("giorno") ?? 0)));
-  const ora = /^\d{2}:\d{2}$/.test(String(form.get("ora"))) ? String(form.get("ora")) : "18:00";
-  const durata = Math.min(240, Math.max(15, Number(form.get("durata") ?? 60)));
-  const posti = Math.min(40, Math.max(1, Number(form.get("posti") ?? 1)));
+/**
+ * Apre in un colpo solo tutte le fasce di un intervallo, su uno o piu' giorni:
+ * "luned\u00ec e mercoled\u00ec dalle 9 alle 12, da 60 minuti" diventa sei fasce. Le ore
+ * gia' aperte vengono saltate, cosi' il tasto si puo' premere due volte senza
+ * creare doppioni.
+ */
+export async function apriFasce(form: FormData): Promise<string> {
+  const giorni = form
+    .getAll("giorni")
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+  if (!giorni.length) return "Scegli almeno un giorno.";
 
-  await sql()`
-    insert into disponibilita (id, giorno, ora, durata, posti)
-    values (${id()}, ${giorno}, ${ora}, ${durata}, ${posti})
-  `;
+  const dalle = String(form.get("dalle") ?? "");
+  const alle = String(form.get("alle") ?? "");
+  if (!/^\d{2}:\d{2}$/.test(dalle) || !/^\d{2}:\d{2}$/.test(alle)) {
+    return "Controlla gli orari di inizio e fine.";
+  }
+
+  const durata = Math.min(240, Math.max(15, Number(form.get("durata") ?? 60)));
+  const posti = Math.min(40, Math.max(1, Number(form.get("posti") ?? 5)));
+
+  const inizio = minuti(dalle);
+  const fine = minuti(alle);
+  if (fine - inizio < durata) return "L'intervallo è più corto di una singola fascia.";
+
+  const quante = Math.floor((fine - inizio) / durata);
+  if (quante * giorni.length > 120) return "Troppe fasce in una volta: restringi l'intervallo.";
+
+  const db = sql();
+  const esistenti = (await db`select giorno, ora from disponibilita`) as {
+    giorno: number;
+    ora: string;
+  }[];
+  const gia = new Set(esistenti.map((e) => `${e.giorno}|${String(e.ora).slice(0, 5)}`));
+
+  let aggiunte = 0;
+  for (const giorno of giorni) {
+    for (let k = 0; k < quante; k++) {
+      const ora = orario(inizio + k * durata);
+      if (gia.has(`${giorno}|${ora}`)) continue;
+      gia.add(`${giorno}|${ora}`);
+      await db`
+        insert into disponibilita (id, giorno, ora, durata, posti)
+        values (${id()}, ${giorno}, ${ora}, ${durata}, ${posti})
+      `;
+      aggiunte++;
+    }
+  }
+
+  revalidatePath("/", "layout");
+  if (!aggiunte) return "Quelle fasce erano già aperte.";
+  return "ok";
+}
+
+/** Chiude tutte le fasce di un giorno. */
+export async function svuotaGiorno(form: FormData) {
+  const giorno = Number(form.get("giorno") ?? -1);
+  if (!Number.isInteger(giorno) || giorno < 0 || giorno > 6) return;
+  await sql()`delete from disponibilita where giorno = ${giorno}`;
   revalidatePath("/", "layout");
 }
 
@@ -279,6 +331,76 @@ export async function eliminaDisponibilita(form: FormData) {
 }
 
 /* ---------------- prenotazioni ---------------- */
+
+/**
+ * Porta una prenotazione dentro l'agenda: trova o crea la scheda cliente,
+ * trova o crea la seduta a quel giorno e a quell'ora, iscrive la persona.
+ * La usano sia l'accettazione manuale sia la conferma automatica, cosi' i due
+ * percorsi non possono divergere.
+ */
+async function confermaInAgenda(p: {
+  settimana: string;
+  giorno: number;
+  ora: string;
+  durata: number;
+  nome: string;
+  telefono: string;
+  note: string;
+  utenteId: string;
+}) {
+  const db = sql();
+  const solocifre = p.telefono.replace(/\D/g, "");
+
+  // Cliente gia' in rubrica con lo stesso numero? Si riusa, senza doppioni.
+  let clienteId = "";
+  if (solocifre) {
+    const trovati = (await db`
+      select id from clienti
+      where regexp_replace(telefono, '[^0-9]', '', 'g') = ${solocifre}
+      limit 1
+    `) as { id: string }[];
+    if (trovati.length) clienteId = trovati[0].id;
+  }
+  if (!clienteId) {
+    clienteId = id();
+    await db`
+      insert into clienti (id, nome, cognome, telefono, note)
+      values (${clienteId}, ${p.nome}, '', ${p.telefono},
+              ${p.note ? `Dal link pubblico: ${p.note}` : "Arrivato dal link pubblico"})
+    `;
+  }
+
+  const lunedi = lunediDaChiave(p.settimana);
+  if (!lunedi) return;
+  const data = iso(addGiorni(lunedi, p.giorno));
+
+  const esistenti = (await db`
+    select id from sessioni
+    where settimana = ${p.settimana} and giorno = ${p.giorno} and ora = ${p.ora}
+    limit 1
+  `) as { id: string }[];
+
+  let sessioneId = esistenti[0]?.id ?? "";
+  if (!sessioneId) {
+    sessioneId = id();
+    await db`
+      insert into sessioni (id, settimana, data, giorno, ora, durata, note)
+      values (${sessioneId}, ${p.settimana}, ${data}, ${p.giorno}, ${p.ora}, ${p.durata}, '')
+    `;
+  }
+  await db`
+    insert into sessione_clienti (sessione_id, cliente_id)
+    values (${sessioneId}, ${clienteId})
+    on conflict do nothing
+  `;
+
+  // L'account punta d'ora in poi alla sua scheda in rubrica.
+  if (p.utenteId) {
+    await db`update utenti set cliente_id = ${clienteId} where id = ${p.utenteId}`;
+  }
+}
+
+
 
 /**
  * Chiamata dalla pagina pubblica, quindi da chiunque abbia il link: ogni
@@ -350,11 +472,27 @@ export async function creaPrenotazione(
     return "Qualcuno ha appena preso l'ultimo posto: scegli un altro orario.";
   }
 
+  // Interruttore in Impostazioni: o la richiesta aspetta il trainer, o entra
+  // dritta in agenda. In entrambi i casi resta registrata, cosi' il trainer
+  // vede sempre da dove arriva una persona.
+  const impostazioni = (await db`select auto_conferma from config where id = 1`) as {
+    auto_conferma: boolean;
+  }[];
+  const automatica = impostazioni[0]?.auto_conferma === true;
+
   await db`
-    insert into prenotazioni (id, settimana, data, giorno, ora, durata, nome, telefono, note, utente_id)
+    insert into prenotazioni (id, settimana, data, giorno, ora, durata, nome, telefono, note, utente_id, stato)
     values (${id()}, ${settimana}, ${iso(addGiorni(lunedi, giorno))}, ${giorno}, ${ora},
-            ${durata}, ${nome}, ${telefono}, ${note}, ${uid})
+            ${durata}, ${nome}, ${telefono}, ${note}, ${uid},
+            ${automatica ? "accettata" : "attesa"})
   `;
+
+  if (automatica) {
+    await confermaInAgenda({
+      settimana, giorno, ora, durata, nome, telefono, note, utenteId: uid,
+    });
+  }
+
   revalidatePath("/", "layout");
   return "ok";
 }
@@ -369,65 +507,16 @@ export async function accettaPrenotazione(form: FormData) {
   if (!righe.length) return;
   const p = righe[0];
 
-  const telefono = String(p.telefono ?? "");
-  const solocifre = telefono.replace(/\D/g, "");
-
-  // Cliente gia' in rubrica con lo stesso numero? Si riusa, senza doppioni.
-  let clienteId = "";
-  if (solocifre) {
-    const trovati = (await db`
-      select id from clienti
-      where regexp_replace(telefono, '[^0-9]', '', 'g') = ${solocifre}
-      limit 1
-    `) as { id: string }[];
-    if (trovati.length) clienteId = trovati[0].id;
-  }
-  if (!clienteId) {
-    clienteId = id();
-    await db`
-      insert into clienti (id, nome, cognome, telefono, note)
-      values (${clienteId}, ${String(p.nome ?? "")}, '', ${telefono},
-              ${String(p.note ?? "") ? `Dal link pubblico: ${String(p.note)}` : "Arrivato dal link pubblico"})
-    `;
-  }
-
-  const settimana = String(p.settimana);
-  const giorno = Number(p.giorno);
-  const ora = String(p.ora).slice(0, 5);
-
-  // La data si ricalcola da settimana e giorno: il valore grezzo che arriva
-  // dal database e' un oggetto Date, e passarlo come testo produce una data
-  // che Postgres non sa leggere.
-  const lunedi = lunediDaChiave(settimana);
-  if (!lunedi) return;
-  const data = iso(addGiorni(lunedi, giorno));
-
-  // La seduta a quel giorno e a quell'ora: si riusa se c'e' gia'.
-  const esistenti = (await db`
-    select id from sessioni
-    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora}
-    limit 1
-  `) as { id: string }[];
-
-  let sessioneId = esistenti[0]?.id ?? "";
-  if (!sessioneId) {
-    sessioneId = id();
-    await db`
-      insert into sessioni (id, settimana, data, giorno, ora, durata, note)
-      values (${sessioneId}, ${settimana}, ${data}, ${giorno}, ${ora}, ${Number(p.durata)}, '')
-    `;
-  }
-  await db`
-    insert into sessione_clienti (sessione_id, cliente_id)
-    values (${sessioneId}, ${clienteId})
-    on conflict do nothing
-  `;
-  // L'account di chi ha prenotato punta d'ora in poi alla sua scheda in
-  // rubrica: serve al trainer per capire chi ha un accesso online.
-  const utenteId = p.utente_id ? String(p.utente_id) : "";
-  if (utenteId) {
-    await db`update utenti set cliente_id = ${clienteId} where id = ${utenteId}`;
-  }
+  await confermaInAgenda({
+    settimana: String(p.settimana),
+    giorno: Number(p.giorno),
+    ora: String(p.ora).slice(0, 5),
+    durata: Number(p.durata),
+    nome: String(p.nome ?? ""),
+    telefono: String(p.telefono ?? ""),
+    note: String(p.note ?? ""),
+    utenteId: p.utente_id ? String(p.utente_id) : "",
+  });
 
   await db`update prenotazioni set stato = 'accettata' where id = ${pid}`;
   revalidatePath("/", "layout");
@@ -512,4 +601,14 @@ export async function nuovaPasswordUtente(form: FormData): Promise<string> {
   await sql()`update utenti set impronta = ${await improntaPassword(nuova)} where id = ${uid}`;
   revalidatePath("/", "layout");
   return nuova;
+}
+
+/** L'interruttore del link pubblico, senza toccare il resto delle impostazioni. */
+export async function salvaAutoConferma(form: FormData) {
+  const acceso = String(form.get("valore")) === "on";
+  await sql()`
+    insert into config (id, auto_conferma) values (1, ${acceso})
+    on conflict (id) do update set auto_conferma = excluded.auto_conferma
+  `;
+  revalidatePath("/", "layout");
 }

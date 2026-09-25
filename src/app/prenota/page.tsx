@@ -60,6 +60,7 @@ export default async function Pagina() {
         inAttesa={inAttesa}
         utente={utente}
         mie={mie}
+        autoConferma={config.autoConferma}
       />
     );
   } catch {

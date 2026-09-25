@@ -126,3 +126,7 @@ where p.settimana = s.settimana and p.giorno = s.giorno and p.ora = s.ora
 
 -- Le prenotazioni sanno da quale account arrivano.
 alter table prenotazioni add column if not exists utente_id text references utenti (id) on delete set null;
+
+-- Interruttore del link pubblico: se acceso, le prenotazioni entrano in agenda
+-- da sole senza passare da Richieste.
+alter table config add column if not exists auto_conferma boolean not null default false;

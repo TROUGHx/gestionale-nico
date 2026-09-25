@@ -81,7 +81,7 @@ export async function leggiSessioni(settimana: string): Promise<Sessione[]> {
 export async function leggiConfig(): Promise<Config> {
   const sql = client();
   const righe = (await sql`
-    select nome_pt, prefisso, ora_inizio, ora_fine, template
+    select nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma
     from config where id = 1
   `) as Record<string, unknown>[];
 
@@ -93,6 +93,7 @@ export async function leggiConfig(): Promise<Config> {
     oraInizio: Number(r.ora_inizio ?? CONFIG_DEFAULT.oraInizio),
     oraFine: Number(r.ora_fine ?? CONFIG_DEFAULT.oraFine),
     template: String(r.template || TEMPLATE_DEFAULT),
+    autoConferma: r.auto_conferma === true,
   };
 }
 

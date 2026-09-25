@@ -137,8 +137,19 @@ preme **Nuova password**, e la password generata compare una volta sola: la
 manda lui su WhatsApp. Quella vecchia smette di funzionare all'istante.
 
 **Come si aprono le fasce:** Impostazioni → *Prenotazioni dal link pubblico*.
-Si sceglie giorno, ora, durata e quanti posti, e la fascia si ripete ogni
-settimana. Da lì si copia anche il link.
+Si scelgono i giorni, un intervallo (dalle / alle), ogni quanto e quanti posti
+(5 di default), e l'intervallo viene riempito di fasce in un colpo solo:
+"lunedì, mercoledì e venerdì dalle 9 alle 12, ogni 60 minuti" apre nove fasce.
+Le ore già aperte vengono saltate, così il tasto si può premere due volte senza
+creare doppioni. Sotto c'è la settimana intera, giorno per giorno: si chiude
+una singola fascia con la ✕ o un giorno intero con *chiudi*. Da lì si copia
+anche il link.
+
+**L'interruttore:** sempre in quella scheda si sceglie se le prenotazioni
+devono aspettare la conferma del trainer (predefinito) oppure entrare da sole
+in agenda. Le due strade passano dalla stessa funzione interna, quindi si
+comportano allo stesso identico modo su clienti, sedute e collegamento
+dell'account.
 
 **Cosa succede a una prenotazione:** finisce in *Richieste*, con un pallino nel
 menu. Finché il trainer non decide, il posto resta impegnato e non lo vede

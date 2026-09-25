@@ -17,6 +17,7 @@ export default function PrenotaClient({
   inAttesa,
   utente,
   mie,
+  autoConferma,
 }: {
   nomePt: string;
   lunediIso: string;
@@ -26,6 +27,7 @@ export default function PrenotaClient({
   inAttesa: Record<string, number>;
   utente: Utente;
   mie: Prenotazione[];
+  autoConferma: boolean;
 }) {
   const [indice, setIndice] = useState(0);
   const [scelta, setScelta] = useState<Scelta | null>(null);
@@ -115,8 +117,9 @@ export default function PrenotaClient({
         <MieiAllenamenti mie={mie} nomePt={nomePt} />
 
         <p className="hint" style={{ marginBottom: 14 }}>
-          Scegli una fascia libera e manda la richiesta. Ti confermerà{" "}
-          {nomePt || "il trainer"}: finché non lo fa, il posto non è tuo.
+          {autoConferma
+            ? "Scegli una fascia libera: il posto è tuo subito."
+            : `Scegli una fascia libera e manda la richiesta. Ti confermerà ${nomePt || "il trainer"}: finché non lo fa, il posto non è tuo.`}
         </p>
 
         {DAYS.map((nome, g) => {
@@ -185,7 +188,7 @@ export default function PrenotaClient({
 
       {fatto ? (
         <Modal
-          titolo="Richiesta inviata"
+          titolo={autoConferma ? "Allenamento prenotato" : "Richiesta inviata"}
           onClose={() => setFatto(null)}
           footer={
             <>
@@ -202,8 +205,9 @@ export default function PrenotaClient({
             </strong>
           </p>
           <p style={{ margin: 0, color: "var(--muted)" }}>
-            {nomePt || "Il trainer"} riceve la richiesta e ti conferma lui. Il posto è
-            impegnato in attesa della sua risposta.
+            {autoConferma
+              ? `Il posto è tuo: ${nomePt || "il trainer"} ti vede già in agenda.`
+              : `${nomePt || "Il trainer"} riceve la richiesta e ti conferma lui. Il posto è impegnato in attesa della sua risposta.`}
           </p>
         </Modal>
       ) : null}

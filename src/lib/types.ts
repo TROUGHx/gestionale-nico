@@ -23,6 +23,8 @@ export type Config = {
   oraInizio: number;
   oraFine: number;
   template: string;
+  /** Link pubblico: le prenotazioni entrano da sole, senza conferma. */
+  autoConferma: boolean;
 };
 
 export const DURATE = [30, 45, 60, 75, 90, 120];
@@ -37,6 +39,7 @@ export const CONFIG_DEFAULT: Config = {
   oraInizio: 7,
   oraFine: 22,
   template: TEMPLATE_DEFAULT,
+  autoConferma: false,
 };
 
 export function nomeCompleto(c: Pick<Cliente, "nome" | "cognome">) {

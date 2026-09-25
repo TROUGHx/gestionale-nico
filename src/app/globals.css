@@ -170,6 +170,10 @@ a{color:inherit}
 .clientcard .ct{font-family:var(--font-m);font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .clientcard .ct.missing{color:var(--warn)}
 .clientcard .cnote{font-size:13px;color:var(--muted);line-height:1.45}
+.clientcard .presenze{font-size:12.5px;color:var(--ink-2);display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline}
+.clientcard .presenze strong{color:var(--accent);font-variant-numeric:tabular-nums}
+.clientcard .presenze.vuoto{color:var(--faint)}
+.clientcard .presenze .ultima{color:var(--faint);font-size:11.5px}
 .clientcard .cbar{display:flex;gap:6px;align-items:center;margin-top:auto;padding-top:8px;border-top:1px solid var(--line)}
 .clientcard .cbar .wk{font-family:var(--font-m);font-size:11.5px;color:var(--faint);margin-right:auto}
 .addform{padding:14px;display:flex;flex-direction:column;gap:11px;margin-bottom:16px}

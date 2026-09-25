@@ -503,3 +503,49 @@ export async function leggiDisdette(giorni = 14): Promise<Prenotazione[]> {
   `) as Record<string, unknown>[];
   return righe.map(mappaPrenotazione);
 }
+
+export type Presenze = { totale: number; mese: number; ultima: string | null };
+
+/**
+ * Le presenze si ricavano dall'agenda: un allenamento gia' passato e ancora
+ * in agenda vuol dire che la persona c'era. Chi non si presenta viene tolto
+ * dalla seduta, e quindi non conta. Cosi' il trainer non deve segnare niente
+ * in piu' rispetto a quello che gia' fa.
+ *
+ * Il confronto con "adesso" e il primo del mese arrivano dall'applicazione,
+ * in ora locale: il database ragiona in UTC e vicino a mezzanotte
+ * sposterebbe le sedute di un giorno.
+ */
+export async function leggiPresenze(): Promise<Record<string, Presenze>> {
+  const sql = client();
+  const ora = new Date();
+  const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
+  const adesso =
+    `${ora.getFullYear()}-${p2(ora.getMonth() + 1)}-${p2(ora.getDate())}` +
+    ` ${p2(ora.getHours())}:${p2(ora.getMinutes())}:00`;
+  const inizioMese = `${ora.getFullYear()}-${p2(ora.getMonth() + 1)}-01 00:00:00`;
+
+  const righe = (await sql`
+    select sc.cliente_id,
+           count(*)::int as totale,
+           count(*) filter (
+             where (s.data::timestamp + s.ora::time) >= ${inizioMese}::timestamp
+           )::int as mese,
+           max(s.data) as ultima
+    from sessioni s
+    join sessione_clienti sc on sc.sessione_id = s.id
+    where (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
+          < ${adesso}::timestamp
+    group by sc.cliente_id
+  `) as Record<string, unknown>[];
+
+  const out: Record<string, Presenze> = {};
+  for (const r of righe) {
+    out[String(r.cliente_id)] = {
+      totale: Number(r.totale),
+      mese: Number(r.mese),
+      ultima: r.ultima ? soloData(r.ultima) : null,
+    };
+  }
+  return out;
+}

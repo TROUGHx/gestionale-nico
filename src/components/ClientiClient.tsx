@@ -3,7 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import Modal from "./Modal";
 import { aggiornaCliente, caricaEsempio, creaCliente, eliminaCliente } from "@/actions";
-import type { Utente } from "@/lib/db";
+import type { Presenze, Utente } from "@/lib/db";
 import { type Cliente, nomeCompleto } from "@/lib/types";
 
 export default function ClientiClient({
@@ -11,11 +11,13 @@ export default function ClientiClient({
   sedute,
   settimana,
   utenti,
+  presenze,
 }: {
   clienti: Cliente[];
   sedute: Record<string, number>;
   settimana: string;
   utenti: Utente[];
+  presenze: Record<string, Presenze>;
 }) {
   const [inModifica, setInModifica] = useState<Cliente | null>(null);
   const [daEliminare, setDaEliminare] = useState<Cliente | null>(null);
@@ -111,6 +113,7 @@ export default function ClientiClient({
                 </div>
                 {conto ? <div className="ct mono conaccesso">{conto.email}</div> : null}
                 {c.note ? <div className="cnote">{c.note}</div> : null}
+                <Contatore p={presenze[c.id]} />
                 <div className="cbar">
                   <span className="wk">
                     {n
@@ -176,6 +179,37 @@ export default function ClientiClient({
         </Modal>
       ) : null}
     </>
+  );
+}
+
+/* ---------------- presenze di un cliente ---------------- */
+
+const MESI = [
+  "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+  "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
+];
+
+function Contatore({ p }: { p?: Presenze }) {
+  const meseOra = MESI[new Date().getMonth()];
+
+  if (!p || p.totale === 0) {
+    return <div className="presenze vuoto">nessuna presenza ancora</div>;
+  }
+
+  const [, m, g] = (p.ultima ?? "--").split("-");
+  return (
+    <div className="presenze">
+      <strong>{p.totale}</strong> {p.totale === 1 ? "presenza" : "presenze"}
+      {p.mese > 0 ? (
+        <>
+          {" · "}
+          <strong>{p.mese}</strong> a {meseOra}
+        </>
+      ) : (
+        <> · nessuna a {meseOra}</>
+      )}
+      {p.ultima ? <span className="ultima">ultima il {g}/{m}</span> : null}
+    </div>
   );
 }
 

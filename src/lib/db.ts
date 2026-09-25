@@ -647,7 +647,7 @@ export async function leggiStorico(clienteId: string): Promise<VoceStorico[]> {
       and (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
           < ${adesso}::timestamp
     order by s.data desc, s.ora desc
-    limit 60
+    limit 400
   `) as Record<string, unknown>[];
 
   return righe.map((r) => ({

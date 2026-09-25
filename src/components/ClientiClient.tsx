@@ -208,6 +208,11 @@ export default function ClientiClient({
 
 /* ---------------- presenze di un cliente ---------------- */
 
+const MESI_CORTI = [
+  "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+  "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
+];
+
 const MESI = [
   "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
   "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
@@ -252,6 +257,7 @@ function Pagamenti({
   const [storico, setStorico] = useState<VoceStorico[] | null>(null);
   const [pagamenti, setPagamenti] = useState<Pagamento[]>([]);
   const [inBlocco, setInBlocco] = useState(false);
+  const [soloDaPagare, setSoloDaPagare] = useState(true);
 
   const [errore, azione, inCorso] = useActionState(
     async (stato: string | null, fd: FormData) => {
@@ -284,6 +290,10 @@ function Pagamenti({
   const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
   const dataOggi = `${oggi.getFullYear()}-${p2(oggi.getMonth() + 1)}-${p2(oggi.getDate())}`;
   const daPagare = (storico ?? []).filter((v) => !v.pagata).length;
+
+  // Di regola interessano solo quelli da saldare: lo storico completo di chi
+  // si allena da un anno sono centinaia di righe, e servono di rado.
+  const mostrati = (storico ?? []).filter((v) => !soloDaPagare || !v.pagata);
 
   /**
    * L'elenco in finestra arriva da una fetch sua, quindi il ricalcolo del
@@ -340,8 +350,11 @@ function Pagamenti({
       </div>
 
       {/* ---- storico degli allenamenti, da spuntare ---- */}
-      <div className="sezione" style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-        <span>Allenamenti fatti</span>
+      <div className="testa-storico">
+        <span className="sezione" style={{ margin: 0 }}>
+          Allenamenti fatti{storico ? ` (${storico.length})` : ""}
+        </span>
+        {daPagare ? <span className="quanti-dapagare">{daPagare} da pagare</span> : null}
         {daPagare > 1 ? (
           <button
             className="btn sm"
@@ -360,31 +373,70 @@ function Pagamenti({
         <span className="hint">Nessun allenamento fatto finora.</span>
       ) : (
         <>
-        <span className="hint">Tocca il quadratino quando ti ha pagato quella seduta.</span>
-        <div className="storico">
-          {storico.map((v) => {
-            const [, m, g] = v.data.split("-");
-            return (
-              <div key={v.sessioneId} className={`voce${v.pagata ? " pagata" : ""}`}>
-                <button
-                  type="button"
-                  className="segno"
-                  aria-pressed={v.pagata}
-                  aria-label={v.pagata ? "Segna come da pagare" : "Segna come pagata"}
-                  title={v.pagata ? "Segna come da pagare" : "Segna come pagata"}
-                  onClick={() => alterna(v)}
-                >
-                  {v.pagata ? "✓" : ""}
-                </button>
-                <span className="quando mono">
-                  {g}/{m} · {v.ora}
-                </span>
-                <span className="importo mono">{inEuro(v.prezzo)}</span>
-                <span className="stato">{v.pagata ? "pagata" : "da pagare"}</span>
+          <div className="chips">
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={soloDaPagare}
+              onClick={() => setSoloDaPagare(true)}
+            >
+              Da pagare ({daPagare})
+            </button>
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={!soloDaPagare}
+              onClick={() => setSoloDaPagare(false)}
+            >
+              Tutti ({storico.length})
+            </button>
+          </div>
+
+          {mostrati.length === 0 ? (
+            <span className="hint">
+              Tutto pagato. Passa a «Tutti» per rivedere lo storico.
+            </span>
+          ) : (
+            <>
+              <span className="hint">
+                Tocca il quadratino quando ti ha pagato quella seduta.
+              </span>
+              <div className="storico">
+                {mostrati.map((v, i) => {
+                  const [, m, g] = v.data.split("-");
+                  const mese = MESI_CORTI[Number(m) - 1];
+                  const anno = v.data.slice(0, 4);
+                  const nuovoMese = i === 0 || v.data.slice(0, 7) !== mostrati[i - 1].data.slice(0, 7);
+                  return (
+                    <div key={v.sessioneId}>
+                      {nuovoMese ? (
+                        <div className="mese">
+                          {mese} {anno}
+                        </div>
+                      ) : null}
+                      <div className={`voce${v.pagata ? " pagata" : ""}`}>
+                        <button
+                          type="button"
+                          className="segno"
+                          aria-pressed={v.pagata}
+                          aria-label={v.pagata ? "Segna come da pagare" : "Segna come pagata"}
+                          title={v.pagata ? "Segna come da pagare" : "Segna come pagata"}
+                          onClick={() => alterna(v)}
+                        >
+                          {v.pagata ? "✓" : ""}
+                        </button>
+                        <span className="quando mono">
+                          {g}/{m} · {v.ora}
+                        </span>
+                        <span className="importo mono">{inEuro(v.prezzo)}</span>
+                        <span className="stato">{v.pagata ? "pagata" : "da pagare"}</span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
-        </div>
+            </>
+          )}
         </>
       )}
 

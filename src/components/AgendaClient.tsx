@@ -29,6 +29,11 @@ import {
 
 const PXMIN = 1.25; // pixel per minuto
 
+/** Oltre questo numero di nomi l'elenco si apre solo cercando. */
+const SOGLIA_ELENCO = 8;
+/** Quanti risultati mostrare al massimo in una volta. */
+const MAX_RISULTATI = 10;
+
 type Bozza = { id?: string; giorno: number; ora: string } & Partial<Sessione>;
 
 export default function AgendaClient({
@@ -333,6 +338,7 @@ export default function AgendaClient({
           bozza={bozza}
           clienti={clienti}
           senzaScheda={senzaScheda}
+          config={config}
           lunedi={lunedi}
           settimana={settimana}
           onClose={() => setBozza(null)}
@@ -383,6 +389,7 @@ function EditorSessione({
   bozza,
   clienti,
   senzaScheda,
+  config,
   lunedi,
   settimana,
   onClose,
@@ -390,6 +397,7 @@ function EditorSessione({
   bozza: Bozza;
   clienti: Cliente[];
   senzaScheda: Utente[];
+  config: Config;
   lunedi: Date;
   settimana: string;
   onClose: () => void;
@@ -400,11 +408,47 @@ function EditorSessione({
   const [salvando, setSalvando] = useState(false);
   const [confermaElimina, setConfermaElimina] = useState(false);
 
+  // Orari selezionabili: un quarto d'ora alla volta dentro la fascia
+  // dell'agenda, più l'ora della seduta se sta fuori da quella fascia.
+  const oreSelezionabili = useMemo(() => {
+    const out: string[] = [];
+    for (let m = config.oraInizio * 60; m < config.oraFine * 60; m += 15) out.push(orario(m));
+    if (bozza.ora && !out.includes(bozza.ora)) out.push(bozza.ora);
+    return out.sort((a, b) => minuti(a) - minuti(b));
+  }, [config.oraInizio, config.oraFine, bozza.ora]);
+
+  // Tutti i nomi selezionabili, clienti e registrati dal link, in una lista
+  // sola: il selettore lavora su voci uniformi invece che su due elenchi.
+  const voci = useMemo(() => {
+    const a = clienti.map((c) => ({
+      valore: c.id,
+      nome: nomeCompleto(c),
+      dettaglio: c.telefono || "nessun numero",
+      cerca: nomeCompleto(c).toLowerCase(),
+    }));
+    const b = senzaScheda.map((u) => ({
+      valore: `u:${u.id}`,
+      nome: `${u.nome} ${u.cognome}`.trim(),
+      dettaglio: u.telefono || u.email,
+      cerca: `${u.nome} ${u.cognome} ${u.email}`.toLowerCase(),
+    }));
+    return [...a, ...b];
+  }, [clienti, senzaScheda]);
+
+  const totale = voci.length;
   const q = cerca.trim().toLowerCase();
-  const filtrati = clienti.filter((c) => nomeCompleto(c).toLowerCase().includes(q));
-  const registrati = senzaScheda.filter((u) =>
-    `${u.nome} ${u.cognome} ${u.email}`.toLowerCase().includes(q)
-  );
+
+  // Con pochi nomi si mostrano tutti; oltre, l'elenco compare solo cercando,
+  // altrimenti una lista lunga diventa ingovernabile su un telefono.
+  const elencoAperto = totale <= SOGLIA_ELENCO || q.length >= 2;
+  const trovati = q ? voci.filter((v) => v.cerca.includes(q)) : voci;
+  const risultati = trovati.slice(0, MAX_RISULTATI);
+  const troppi = trovati.length > MAX_RISULTATI;
+
+  // I selezionati restano sempre in vista, anche se la ricerca li esclude.
+  const righeScelte = scelti
+    .map((valore) => voci.find((v) => v.valore === valore) ?? null)
+    .filter((v): v is (typeof voci)[number] => v !== null);
 
   return (
     <Modal
@@ -443,7 +487,13 @@ function EditorSessione({
           </div>
           <div className="field">
             <label htmlFor="sesOra">Ora</label>
-            <input id="sesOra" name="ora" type="time" step={900} defaultValue={bozza.ora} />
+            <select id="sesOra" name="ora" defaultValue={bozza.ora}>
+              {oreSelezionabili.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="field">
             <label htmlFor="sesDur">Durata</label>
@@ -458,71 +508,85 @@ function EditorSessione({
         </div>
 
         <div className="field">
-          <label htmlFor="sesCerca">Chi si allena</label>
+          <div className="etichetta-conta">
+            <label htmlFor="sesCerca" style={{ margin: 0 }}>
+              Chi si allena
+            </label>
+            <span className="conta-tot">
+              {scelti.length} su {totale}
+            </span>
+          </div>
+
+          {righeScelte.length ? (
+            <ul className="scelti">
+              {righeScelte.map((r) => (
+                <li key={r.valore}>
+                  <span>{r.nome}</span>
+                  <button
+                    type="button"
+                    aria-label={`Togli ${r.nome}`}
+                    onClick={() => setScelti((p) => p.filter((x) => x !== r.valore))}
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
 
           <input
             id="sesCerca"
             type="search"
-            placeholder="Cerca cliente…"
+            placeholder={elencoAperto ? "Cerca…" : `Cerca fra ${totale} nomi…`}
             value={cerca}
             onChange={(e) => setCerca(e.target.value)}
           />
-          <div className="picker">
-            {filtrati.length === 0 && registrati.length === 0 ? (
-              <div style={{ padding: 11, color: "var(--faint)", fontSize: 13.5 }}>
-                Nessuno trovato.
-              </div>
-            ) : null}
 
-            {filtrati.map((c) => (
-              <label key={c.id} htmlFor={`pk_${c.id}`}>
-                <input
-                  id={`pk_${c.id}`}
-                  type="checkbox"
-                  checked={scelti.includes(c.id)}
-                  onChange={(e) =>
-                    setScelti((prev) =>
-                      e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id)
-                    )
-                  }
-                />
-                <span>{nomeCompleto(c)}</span>
-                <span className="ph">{c.telefono || "nessun numero"}</span>
-              </label>
-            ))}
+          {elencoAperto ? (
+            <div className="picker">
+              {risultati.length === 0 ? (
+                <div style={{ padding: 11, color: "var(--faint)", fontSize: 13.5 }}>
+                  Nessuno trovato.
+                </div>
+              ) : null}
 
-            {registrati.length ? (
-              <div className="gruppo">
-                Registrati dal link, non ancora in rubrica
-              </div>
-            ) : null}
-
-            {registrati.map((u) => {
-              const valore = `u:${u.id}`;
-              return (
-                <label key={u.id} htmlFor={`pk_${u.id}`}>
+              {risultati.map((r) => (
+                <label key={r.valore} htmlFor={`pk_${r.valore}`}>
                   <input
-                    id={`pk_${u.id}`}
+                    id={`pk_${r.valore}`}
                     type="checkbox"
-                    checked={scelti.includes(valore)}
+                    checked={scelti.includes(r.valore)}
                     onChange={(e) =>
-                      setScelti((prev) =>
-                        e.target.checked ? [...prev, valore] : prev.filter((x) => x !== valore)
+                      setScelti((p) =>
+                        e.target.checked
+                          ? [...p, r.valore]
+                          : p.filter((x) => x !== r.valore)
                       )
                     }
                   />
-                  <span>{`${u.nome} ${u.cognome}`.trim()}</span>
-                  <span className="ph">{u.telefono || u.email}</span>
+                  <span>{r.nome}</span>
+                  <span className="ph">{r.dettaglio}</span>
                 </label>
-              );
-            })}
-          </div>
-          <span className="hint">
-            {scelti.length} selezionat{scelti.length === 1 ? "o" : "i"}
-            {scelti.some((x) => x.startsWith("u:"))
-              ? " — a chi arriva dal link viene creata la scheda al salvataggio."
-              : ""}
-          </span>
+              ))}
+
+              {troppi ? (
+                <div className="ancora">
+                  Mostrati i primi {MAX_RISULTATI} di {trovati.length}: scrivi qualche
+                  lettera in più per restringere.
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <span className="hint">
+              Scrivi almeno due lettere per cercare fra i {totale} nomi.
+            </span>
+          )}
+
+          {scelti.some((x) => x.startsWith("u:")) ? (
+            <span className="hint">
+              A chi arriva dal link viene creata la scheda al salvataggio.
+            </span>
+          ) : null}
         </div>
 
         <div className="field">

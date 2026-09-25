@@ -286,20 +286,21 @@ export type Iscritto = { nome: string; data: string; stato: "in agenda" | "in at
 export async function leggiIscrittiPerFascia(): Promise<Record<string, Iscritto[]>> {
   const sql = client();
 
-  const inAgenda = (await sql`
-    select s.giorno, s.ora, s.data, trim(c.nome || ' ' || c.cognome) as nome
-    from sessioni s
-    join sessione_clienti sc on sc.sessione_id = s.id
-    join clienti c on c.id = sc.cliente_id
-    where s.data >= current_date
-    order by s.data
-  `) as Record<string, unknown>[];
-
-  const inAttesa = (await sql`
-    select giorno, ora, data, nome from prenotazioni
-    where stato = 'attesa' and data >= current_date
-    order by data
-  `) as Record<string, unknown>[];
+  const [inAgenda, inAttesa] = (await Promise.all([
+    sql`
+      select s.giorno, s.ora, s.data, trim(c.nome || ' ' || c.cognome) as nome
+      from sessioni s
+      join sessione_clienti sc on sc.sessione_id = s.id
+      join clienti c on c.id = sc.cliente_id
+      where s.data >= current_date
+      order by s.data
+    `,
+    sql`
+      select giorno, ora, data, nome from prenotazioni
+      where stato = 'attesa' and data >= current_date
+      order by data
+    `,
+  ])) as Record<string, unknown>[][];
 
   const out: Record<string, Iscritto[]> = {};
   const aggiungi = (r: Record<string, unknown>, stato: Iscritto["stato"]) => {
@@ -329,18 +330,19 @@ export async function leggiNomiPerFascia(
 
   const accorcia = (nome: string, cognome: string) => nomeBreve({ nome, cognome });
 
-  const inAgenda = (await sql`
-    select s.settimana, s.giorno, s.ora, c.nome, c.cognome
-    from sessioni s
-    join sessione_clienti sc on sc.sessione_id = s.id
-    join clienti c on c.id = sc.cliente_id
-    where s.settimana = any(${settimane})
-  `) as Record<string, unknown>[];
-
-  const inAttesa = (await sql`
-    select settimana, giorno, ora, nome from prenotazioni
-    where stato = 'attesa' and settimana = any(${settimane})
-  `) as Record<string, unknown>[];
+  const [inAgenda, inAttesa] = (await Promise.all([
+    sql`
+      select s.settimana, s.giorno, s.ora, c.nome, c.cognome
+      from sessioni s
+      join sessione_clienti sc on sc.sessione_id = s.id
+      join clienti c on c.id = sc.cliente_id
+      where s.settimana = any(${settimane})
+    `,
+    sql`
+      select settimana, giorno, ora, nome from prenotazioni
+      where stato = 'attesa' and settimana = any(${settimane})
+    `,
+  ])) as Record<string, unknown>[][];
 
   const out: Record<string, string[]> = {};
   for (const r of inAgenda) {

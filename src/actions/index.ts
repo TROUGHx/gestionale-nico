@@ -23,8 +23,19 @@ export async function entra(_stato: string | null, form: FormData) {
   if (!passwordCorretta(password)) {
     return "Password sbagliata.";
   }
+
+  // Password giusta ma chiave di firma assente o troppo corta: e' un errore di
+  // configurazione del server, non dell'utente. Senza questo controllo la
+  // pagina si limiterebbe a schiantarsi con "server-side exception".
+  let token: string;
+  try {
+    token = await creaToken();
+  } catch {
+    return "Accesso non configurato: manca AUTH_SECRET sul server (serve una stringa di almeno 16 caratteri). Impostala fra le variabili d'ambiente e rilancia il deploy.";
+  }
+
   const store = await cookies();
-  store.set(COOKIE, await creaToken(), COOKIE_OPTS);
+  store.set(COOKIE, token, COOKIE_OPTS);
 
   const da = String(form.get("da") ?? "/");
   // Solo percorsi interni: un "da" arrivato dall'esterno non deve poter

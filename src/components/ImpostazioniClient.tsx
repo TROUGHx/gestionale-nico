@@ -25,6 +25,7 @@ export default function ImpostazioniClient({
   const lunedi = new Date(`${lunediIso}T00:00:00`);
   const [bozza, setBozza] = useState<Config>(config);
   const [salvato, setSalvato] = useState(false);
+  const [vediAnteprima, setVediAnteprima] = useState(false);
 
   const ore: number[] = [];
   for (let h = 5; h <= 23; h++) ore.push(h);
@@ -160,6 +161,14 @@ export default function ImpostazioniClient({
           <button
             className="btn"
             type="button"
+            aria-expanded={vediAnteprima}
+            onClick={() => setVediAnteprima((v) => !v)}
+          >
+            {vediAnteprima ? "Nascondi anteprima" : "Vedi anteprima"}
+          </button>
+          <button
+            className="btn"
+            type="button"
             onClick={() => campo("template", TEMPLATE_DEFAULT)}
           >
             Ripristina messaggio predefinito
@@ -168,10 +177,17 @@ export default function ImpostazioniClient({
         </div>
       </form>
 
-      <div className="card" style={{ padding: 14, marginTop: 14 }}>
-        <h2 style={{ fontSize: 16, marginBottom: 9 }}>Anteprima</h2>
-        <div className="preview">{anteprima}</div>
-      </div>
+      {vediAnteprima ? (
+        <div className="card" style={{ padding: 14, marginTop: 14 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 4 }}>Anteprima</h2>
+          <p className="hint" style={{ marginTop: 0, marginBottom: 9 }}>
+            {reali.length
+              ? `Com'è il messaggio per ${reali[0].cliente.nome || "il primo cliente"} con gli orari di questa settimana.`
+              : "Nessuno è in agenda questa settimana, quindi è costruita su un esempio."}
+          </p>
+          <div className="preview">{anteprima}</div>
+        </div>
+      ) : null}
 
     </>
   );

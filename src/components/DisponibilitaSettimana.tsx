@@ -1,9 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import Modal from "./Modal";
 import { apriFasce, eliminaDisponibilita, salvaAutoConferma, svuotaGiorno } from "@/actions";
 import { DAYS, DAYS_S, minuti, orario } from "@/lib/date";
-import type { Disponibilita } from "@/lib/db";
+import type { Disponibilita, Iscritto } from "@/lib/db";
+
+/** Cosa si sta per chiudere, quando c'e' gente prenotata da avvisare. */
+type DaChiudere =
+  | { tipo: "fascia"; fascia: Disponibilita; persone: Iscritto[] }
+  | { tipo: "giorno"; giorno: number; persone: Iscritto[] };
+
+function giornoMese(data: string) {
+  const [, m, g] = data.split("-");
+  return `${g}/${m}`;
+}
 
 const DURATE = [30, 45, 60, 75, 90, 120];
 
@@ -17,13 +28,23 @@ function oreDelGiorno() {
 export default function DisponibilitaSettimana({
   fasce,
   autoConferma,
+  iscritti,
+  dentroFinestra = false,
 }: {
   fasce: Disponibilita[];
   autoConferma: boolean;
+  iscritti: Record<string, Iscritto[]>;
+  /** Dentro una finestra il riquadro esterno e il titolo sono gia' li'. */
+  dentroFinestra?: boolean;
 }) {
   const [giorni, setGiorni] = useState<number[]>([0]);
   const [esito, setEsito] = useState<string | null>(null);
   const [copiato, setCopiato] = useState(false);
+  const [daChiudere, setDaChiudere] = useState<DaChiudere | null>(null);
+
+  const prenotatiSu = (f: Disponibilita) => iscritti[`${f.giorno}|${f.ora}`] ?? [];
+  const prenotatiNelGiorno = (g: number) =>
+    fasce.filter((f) => f.giorno === g).flatMap(prenotatiSu);
 
   const link = typeof window === "undefined" ? "" : `${window.location.origin}/prenota`;
   const ore = oreDelGiorno();
@@ -39,9 +60,9 @@ export default function DisponibilitaSettimana({
   }
 
   return (
-    <div className="card" style={{ padding: 14, marginTop: 14 }}>
-      <h2 style={{ fontSize: 16 }}>Prenotazioni dal link pubblico</h2>
-      <p className="hint" style={{ marginTop: 5 }}>
+    <div className={dentroFinestra ? "" : "card"} style={dentroFinestra ? undefined : { padding: 14, marginTop: 14 }}>
+      {dentroFinestra ? null : <h2 style={{ fontSize: 16 }}>Prenotazioni dal link pubblico</h2>}
+      <p className="hint" style={{ marginTop: dentroFinestra ? 0 : 5 }}>
         Chi apre il link si registra, poi vede solo queste fasce e quanti posti restano.
         Nomi, numeri e allenamenti dei tuoi clienti non compaiono mai.
       </p>
@@ -205,32 +226,68 @@ export default function DisponibilitaSettimana({
               <header>
                 <span className="dn">{DAYS_S[g]}</span>
                 {sue.length ? (
-                  <form action={svuotaGiorno}>
-                    <input type="hidden" name="giorno" value={g} />
-                    <button className="chiudi-giorno" type="submit" title={`Chiudi tutto il ${nome}`}>
+                  prenotatiNelGiorno(g).length ? (
+                    <button
+                      className="chiudi-giorno"
+                      type="button"
+                      title={`Chiudi tutto il ${nome}`}
+                      onClick={() =>
+                        setDaChiudere({ tipo: "giorno", giorno: g, persone: prenotatiNelGiorno(g) })
+                      }
+                    >
                       chiudi
                     </button>
-                  </form>
+                  ) : (
+                    <form action={svuotaGiorno}>
+                      <input type="hidden" name="giorno" value={g} />
+                      <button
+                        className="chiudi-giorno"
+                        type="submit"
+                        title={`Chiudi tutto il ${nome}`}
+                      >
+                        chiudi
+                      </button>
+                    </form>
+                  )
                 ) : null}
               </header>
 
               {sue.length ? (
                 <ul>
-                  {sue.map((f) => (
-                    <li key={f.id}>
-                      <span className="oraf mono">{f.ora}</span>
-                      <span className="det">
-                        {f.durata}′ · {f.posti}
-                        <span aria-hidden="true"> p</span>
-                      </span>
-                      <form action={eliminaDisponibilita}>
-                        <input type="hidden" name="id" value={f.id} />
-                        <button type="submit" aria-label={`Chiudi ${nome} alle ${f.ora}`}>
-                          ✕
-                        </button>
-                      </form>
-                    </li>
-                  ))}
+                  {sue.map((f) => {
+                    const persone = prenotatiSu(f);
+                    return (
+                      <li key={f.id} className={persone.length ? "occupata" : undefined}>
+                        <span className="oraf mono">{f.ora}</span>
+                        <span className="det">
+                          {f.durata}′ · {f.posti}
+                          <span aria-hidden="true"> p</span>
+                          {persone.length ? (
+                            <span className="quanti" title={`${persone.length} già prenotati`}>
+                              {" "}
+                              · {persone.length}★
+                            </span>
+                          ) : null}
+                        </span>
+                        {persone.length ? (
+                          <button
+                            type="button"
+                            aria-label={`Chiudi ${nome} alle ${f.ora}`}
+                            onClick={() => setDaChiudere({ tipo: "fascia", fascia: f, persone })}
+                          >
+                            ✕
+                          </button>
+                        ) : (
+                          <form action={eliminaDisponibilita}>
+                            <input type="hidden" name="id" value={f.id} />
+                            <button type="submit" aria-label={`Chiudi ${nome} alle ${f.ora}`}>
+                              ✕
+                            </button>
+                          </form>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
                 <p className="niente">riposo</p>
@@ -239,6 +296,84 @@ export default function DisponibilitaSettimana({
           );
         })}
       </div>
+
+      {daChiudere ? (
+        <ConfermaChiusura daChiudere={daChiudere} onAnnulla={() => setDaChiudere(null)} />
+      ) : null}
     </div>
+  );
+}
+
+/* ---------------- conferma quando c'e' gente prenotata ---------------- */
+
+function ConfermaChiusura({
+  daChiudere,
+  onAnnulla,
+}: {
+  daChiudere: DaChiudere;
+  onAnnulla: () => void;
+}) {
+  const persone = daChiudere.persone;
+  const cosa =
+    daChiudere.tipo === "fascia"
+      ? `${DAYS[daChiudere.fascia.giorno]} alle ${daChiudere.fascia.ora}`
+      : `tutto il ${DAYS[daChiudere.giorno]}`;
+
+  return (
+    <Modal
+      titolo={daChiudere.tipo === "fascia" ? "Chiudere questa fascia?" : "Chiudere il giorno?"}
+      onClose={onAnnulla}
+      footer={
+        <>
+          <div className="sp" />
+          <button className="btn" type="button" onClick={onAnnulla}>
+            Annulla
+          </button>
+          <form
+            action={daChiudere.tipo === "fascia" ? eliminaDisponibilita : svuotaGiorno}
+            onSubmit={() => setTimeout(onAnnulla, 0)}
+          >
+            {daChiudere.tipo === "fascia" ? (
+              <input type="hidden" name="id" value={daChiudere.fascia.id} />
+            ) : (
+              <input type="hidden" name="giorno" value={daChiudere.giorno} />
+            )}
+            <button className="btn danger" type="submit">
+              Chiudi comunque
+            </button>
+          </form>
+        </>
+      }
+    >
+      <p style={{ margin: 0 }}>
+        Stai chiudendo <strong>{cosa}</strong>, ma{" "}
+        <strong>
+          {persone.length === 1 ? "c'è una persona" : `ci sono ${persone.length} persone`}
+        </strong>{" "}
+        con un allenamento già preso.
+      </p>
+
+      <div className="sendlist">
+        {persone.map((p, i) => (
+          <div key={`${p.nome}-${p.data}-${i}`} className="sendrow">
+            <div className="si">
+              <div className="n">
+                <span>{p.nome}</span>
+                <span className={`tick ${p.stato === "in agenda" ? "neutro" : "attesa"}`}>
+                  {p.stato}
+                </span>
+              </div>
+              <div className="m">{giornoMese(p.data)}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="banner" style={{ margin: 0 }}>
+        Chiudere la fascia <strong>non disdice</strong> questi allenamenti: restano in
+        agenda e vanno spostati o eliminati da lì. Quello che cambia è che nessuno potrà
+        più prenotarsi a quell&apos;ora dal link pubblico.
+      </div>
+    </Modal>
   );
 }

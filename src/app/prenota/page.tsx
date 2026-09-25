@@ -6,6 +6,7 @@ import {
   leggiConfig,
   leggiDisponibilita,
   leggiOccupazione,
+  leggiNomiPerFascia,
   leggiPrenotazioniUtente,
   leggiUtente,
 } from "@/lib/db";
@@ -35,11 +36,12 @@ export default async function Pagina() {
     const utente = uid ? await leggiUtente(uid) : null;
     if (!utente) return <AccessoPubblico nomePt={config.nomePt} />;
 
-    const [fasce, occupazione, attesa, mie] = await Promise.all([
+    const [fasce, occupazione, attesa, mie, nomi] = await Promise.all([
       leggiDisponibilita(),
       leggiOccupazione(settimane),
       leggiAttesaSettimana(settimane),
       leggiPrenotazioniUtente(utente.id),
+      leggiNomiPerFascia(settimane),
     ]);
 
     // In attesa: contano come posto occupato, ma nessun dato di chi ha
@@ -61,6 +63,7 @@ export default async function Pagina() {
         utente={utente}
         mie={mie}
         autoConferma={config.autoConferma}
+        nomi={nomi}
       />
     );
   } catch {

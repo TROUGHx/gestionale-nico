@@ -4,9 +4,10 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import Modal from "./Modal";
 import InvioModal from "./InvioModal";
+import DisponibilitaSettimana from "./DisponibilitaSettimana";
 import { improntaOrari } from "@/lib/messaggio";
 import { caricaEsempio, eliminaSessione, salvaSessione } from "@/actions";
-import type { Invio } from "@/lib/db";
+import type { Disponibilita, Invio, Iscritto } from "@/lib/db";
 import {
   DAYS,
   DAYS_S,
@@ -37,6 +38,8 @@ export default function AgendaClient({
   sessioni,
   config,
   invii,
+  fasce,
+  iscritti,
 }: {
   lunediIso: string;
   settimana: string;
@@ -44,10 +47,13 @@ export default function AgendaClient({
   sessioni: Sessione[];
   config: Config;
   invii: Record<string, Invio>;
+  fasce: Disponibilita[];
+  iscritti: Record<string, Iscritto[]>;
 }) {
   const lunedi = useMemo(() => new Date(`${lunediIso}T00:00:00`), [lunediIso]);
   const [bozza, setBozza] = useState<Bozza | null>(null);
   const [invio, setInvio] = useState(false);
+  const [orari, setOrari] = useState(false);
   const [hover, setHover] = useState<{ g: number; m: number } | null>(null);
 
   const s = settimanaISO(lunedi);
@@ -148,6 +154,10 @@ export default function AgendaClient({
         <span className="pill">
           {presenze} {presenze === 1 ? "presenza" : "presenze"}
         </span>
+        <button className="btn" type="button" onClick={() => setOrari(true)}>
+          Gestisci orari
+          {fasce.length ? <span className="conta scuro">{fasce.length}</span> : null}
+        </button>
         <button className="btn wa" type="button" onClick={() => setInvio(true)}>
           Invia orari su WhatsApp
           {daAvvisare > 0 ? <span className="conta">{daAvvisare}</span> : null}
@@ -321,6 +331,29 @@ export default function AgendaClient({
           settimana={settimana}
           onClose={() => setBozza(null)}
         />
+      ) : null}
+
+      {orari ? (
+        <Modal
+          titolo="Orari aperti alle prenotazioni"
+          largo
+          onClose={() => setOrari(false)}
+          footer={
+            <>
+              <div className="sp" />
+              <button className="btn primary" type="button" onClick={() => setOrari(false)}>
+                Fine
+              </button>
+            </>
+          }
+        >
+          <DisponibilitaSettimana
+            fasce={fasce}
+            autoConferma={config.autoConferma}
+            iscritti={iscritti}
+            dentroFinestra
+          />
+        </Modal>
       ) : null}
 
       {invio ? (

@@ -18,6 +18,7 @@ export default function PrenotaClient({
   utente,
   mie,
   autoConferma,
+  nomi,
 }: {
   nomePt: string;
   lunediIso: string;
@@ -28,6 +29,7 @@ export default function PrenotaClient({
   utente: Utente;
   mie: Prenotazione[];
   autoConferma: boolean;
+  nomi: Record<string, string[]>;
 }) {
   const [indice, setIndice] = useState(0);
   const [scelta, setScelta] = useState<Scelta | null>(null);
@@ -164,6 +166,16 @@ export default function PrenotaClient({
                               ? "libero"
                               : `${liberi} ${liberi === 1 ? "posto" : "posti"} su ${f.posti}`}
                       </span>
+                      {(() => {
+                        const ci = nomi[`${settimana}|${g}|${f.ora}`] ?? [];
+                        if (!ci.length) return null;
+                        return (
+                          <span className="conchi">
+                            {ci.length === 1 ? "C'è già " : "Ci sono già "}
+                            {ci.join(", ")}
+                          </span>
+                        );
+                      })()}
                     </span>
                     {!pieno && !fuoriTempo ? <span className="scegli">Prenota</span> : null}
                   </button>

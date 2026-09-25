@@ -7,11 +7,14 @@ export default function Modal({
   onClose,
   children,
   footer,
+  largo = false,
 }: {
   titolo: string;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** Per contenuti che hanno bisogno di respiro, come la settimana intera. */
+  largo?: boolean;
 }) {
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
@@ -28,7 +31,7 @@ export default function Modal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal" role="dialog" aria-modal="true" aria-label={titolo}>
+      <div className={`modal${largo ? " largo" : ""}`} role="dialog" aria-modal="true" aria-label={titolo}>
         <header>
           <h2>{titolo}</h2>
           <button className="icon-btn" type="button" aria-label="Chiudi" onClick={onClose}>

@@ -274,3 +274,88 @@ export async function leggiPrenotazioniUtente(utenteId: string): Promise<Prenota
   `) as Record<string, unknown>[];
   return righe.map(mappaPrenotazione);
 }
+
+export type Iscritto = { nome: string; data: string; stato: "in agenda" | "in attesa" };
+
+/**
+ * Chi e' prenotato su ciascuna fascia settimanale, da oggi in avanti: sia chi
+ * e' gia' in agenda, sia chi aspetta una risposta. La chiave e' `giorno|ora`,
+ * la stessa con cui sono identificate le disponibilita'.
+ */
+export async function leggiIscrittiPerFascia(): Promise<Record<string, Iscritto[]>> {
+  const sql = client();
+
+  const inAgenda = (await sql`
+    select s.giorno, s.ora, s.data, trim(c.nome || ' ' || c.cognome) as nome
+    from sessioni s
+    join sessione_clienti sc on sc.sessione_id = s.id
+    join clienti c on c.id = sc.cliente_id
+    where s.data >= current_date
+    order by s.data
+  `) as Record<string, unknown>[];
+
+  const inAttesa = (await sql`
+    select giorno, ora, data, nome from prenotazioni
+    where stato = 'attesa' and data >= current_date
+    order by data
+  `) as Record<string, unknown>[];
+
+  const out: Record<string, Iscritto[]> = {};
+  const aggiungi = (r: Record<string, unknown>, stato: Iscritto["stato"]) => {
+    const k = `${Number(r.giorno)}|${String(r.ora).slice(0, 5)}`;
+    (out[k] ??= []).push({
+      nome: String(r.nome ?? "").trim() || "Senza nome",
+      data: soloData(r.data),
+      stato,
+    });
+  };
+  for (const r of inAgenda) aggiungi(r, "in agenda");
+  for (const r of inAttesa) aggiungi(r, "in attesa");
+  return out;
+}
+
+/**
+ * Chi c'e' gia' in ciascuna fascia, per il link pubblico. I nomi vengono
+ * accorciati a nome piu' iniziale del cognome ("Marco R."): basta a far
+ * riconoscere un compagno di allenamento senza esporre il nome per intero a
+ * chiunque abbia il link. Numeri, email e note non escono mai di qui.
+ */
+export async function leggiNomiPerFascia(
+  settimane: string[]
+): Promise<Record<string, string[]>> {
+  if (!settimane.length) return {};
+  const sql = client();
+
+  const accorcia = (nome: string, cognome: string) => {
+    const n = String(nome ?? "").trim();
+    const c = String(cognome ?? "").trim();
+    if (c) return `${n} ${c[0].toUpperCase()}.`;
+    // Nome unico che contiene gia' un cognome: si taglia la seconda parola.
+    const pezzi = n.split(/\s+/);
+    return pezzi.length > 1 ? `${pezzi[0]} ${pezzi[1][0].toUpperCase()}.` : n;
+  };
+
+  const inAgenda = (await sql`
+    select s.settimana, s.giorno, s.ora, c.nome, c.cognome
+    from sessioni s
+    join sessione_clienti sc on sc.sessione_id = s.id
+    join clienti c on c.id = sc.cliente_id
+    where s.settimana = any(${settimane})
+  `) as Record<string, unknown>[];
+
+  const inAttesa = (await sql`
+    select settimana, giorno, ora, nome from prenotazioni
+    where stato = 'attesa' and settimana = any(${settimane})
+  `) as Record<string, unknown>[];
+
+  const out: Record<string, string[]> = {};
+  for (const r of inAgenda) {
+    const k = `${r.settimana}|${r.giorno}|${String(r.ora).slice(0, 5)}`;
+    (out[k] ??= []).push(accorcia(String(r.nome ?? ""), String(r.cognome ?? "")));
+  }
+  for (const r of inAttesa) {
+    const k = `${r.settimana}|${r.giorno}|${String(r.ora).slice(0, 5)}`;
+    (out[k] ??= []).push(accorcia(String(r.nome ?? ""), ""));
+  }
+  return out;
+}

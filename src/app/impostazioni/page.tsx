@@ -5,7 +5,6 @@ import {
   contaRichieste,
   leggiClienti,
   leggiConfig,
-  leggiDisponibilita,
   leggiSessioni,
 } from "@/lib/db";
 import { chiaveSettimana, iso, lunediDi } from "@/lib/date";
@@ -17,12 +16,11 @@ export default async function Pagina() {
   const settimana = chiaveSettimana(lunedi);
 
   try {
-    const [clienti, sessioni, config, richieste, fasce] = await Promise.all([
+    const [clienti, sessioni, config, richieste] = await Promise.all([
       leggiClienti(),
       leggiSessioni(settimana),
       leggiConfig(),
       contaRichieste(),
-      leggiDisponibilita(),
     ]);
 
     return (
@@ -32,7 +30,6 @@ export default async function Pagina() {
           clienti={clienti}
           sessioni={sessioni}
           lunediIso={iso(lunedi)}
-          fasce={fasce}
         />
       </Shell>
     );

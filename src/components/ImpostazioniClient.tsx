@@ -2,9 +2,7 @@
 
 import { useState } from "react";
 import { salvaConfig } from "@/actions";
-import DisponibilitaSettimana from "./DisponibilitaSettimana";
 import { DAYS_S, addGiorni, ddmm, p2 } from "@/lib/date";
-import type { Disponibilita } from "@/lib/db";
 import { componiMessaggio, destinatariSettimana } from "@/lib/messaggio";
 import {
   TEMPLATE_DEFAULT,
@@ -18,13 +16,11 @@ export default function ImpostazioniClient({
   clienti,
   sessioni,
   lunediIso,
-  fasce,
 }: {
   config: Config;
   clienti: Cliente[];
   sessioni: Sessione[];
   lunediIso: string;
-  fasce: Disponibilita[];
 }) {
   const lunedi = new Date(`${lunediIso}T00:00:00`);
   const [bozza, setBozza] = useState<Config>(config);
@@ -155,7 +151,6 @@ export default function ImpostazioniClient({
         <div className="preview">{anteprima}</div>
       </div>
 
-      <DisponibilitaSettimana fasce={fasce} autoConferma={config.autoConferma} />
     </>
   );
 }

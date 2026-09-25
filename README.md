@@ -123,8 +123,11 @@ obbligatorio: senza, il trainer non può mandargli gli orari su WhatsApp.
 
 **Cosa vede una volta dentro:** i propri allenamenti (in attesa o confermati) e
 solo le fasce che il trainer ha aperto, con quanti posti restano ("2 posti su
-3"). Mai un nome, un numero o un allenamento di qualcun altro. Le fasce già
-passate e quelle al completo non sono selezionabili.
+3") e **chi c'è già** in ciascuna. I nomi sono accorciati a nome più iniziale
+del cognome ("Marco R."): basta a riconoscere un compagno di allenamento senza
+esporre il nome intero. Numeri di telefono, email, note e allenamenti in altre
+fasce non escono mai. Le fasce già passate e quelle al completo non sono
+selezionabili.
 
 **Le password** non sono mai salvate in chiaro: si conserva solo un'impronta
 PBKDF2-SHA256 con 210.000 giri e sale diverso per ciascuno, calcolata con la
@@ -136,7 +139,8 @@ servizio esterno a pagamento. Il trainer va in *Clienti → Account online*,
 preme **Nuova password**, e la password generata compare una volta sola: la
 manda lui su WhatsApp. Quella vecchia smette di funzionare all'istante.
 
-**Come si aprono le fasce:** Impostazioni → *Prenotazioni dal link pubblico*.
+**Come si aprono le fasce:** in Agenda, tasto **Gestisci orari** accanto a
+"Invia orari su WhatsApp".
 Si scelgono i giorni, un intervallo (dalle / alle), ogni quanto e quanti posti
 (5 di default), e l'intervallo viene riempito di fasce in un colpo solo:
 "lunedì, mercoledì e venerdì dalle 9 alle 12, ogni 60 minuti" apre nove fasce.
@@ -145,7 +149,13 @@ creare doppioni. Sotto c'è la settimana intera, giorno per giorno: si chiude
 una singola fascia con la ✕ o un giorno intero con *chiudi*. Da lì si copia
 anche il link.
 
-**L'interruttore:** sempre in quella scheda si sceglie se le prenotazioni
+**Chiudere una fascia dove c'è gente:** compare una finestra con i nomi di chi
+è già prenotato e la data di ciascuno. Chiudere la fascia **non disdice** quegli
+allenamenti — restano in agenda e vanno spostati o eliminati da lì — impedisce
+solo nuove prenotazioni a quell'ora. Le fasce con qualcuno dentro sono segnate
+nella settimana con il numero di iscritti e il bordo colorato.
+
+**L'interruttore:** sempre in quella finestra si sceglie se le prenotazioni
 devono aspettare la conferma del trainer (predefinito) oppure entrare da sole
 in agenda. Le due strade passano dalla stessa funzione interna, quindi si
 comportano allo stesso identico modo su clienti, sedute e collegamento

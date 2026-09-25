@@ -1,0 +1,21 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { COOKIE, tokenValido } from "@/lib/auth";
+
+export async function middleware(req: NextRequest) {
+  const { pathname, search } = req.nextUrl;
+
+  if (pathname.startsWith("/login")) return NextResponse.next();
+
+  const ok = await tokenValido(req.cookies.get(COOKIE)?.value);
+  if (ok) return NextResponse.next();
+
+  const url = req.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = pathname === "/" ? "" : `?da=${encodeURIComponent(pathname + search)}`;
+  return NextResponse.redirect(url);
+}
+
+export const config = {
+  // Tutto tranne gli asset statici di Next e la favicon.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg).*)"],
+};

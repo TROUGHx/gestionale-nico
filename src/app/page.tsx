@@ -10,9 +10,11 @@ import {
   leggiInvii,
   leggiIscrittiPerFascia,
   leggiSessioni,
+  leggiTrainer,
   leggiUtenti,
 } from "@/lib/db";
 import { addGiorni, chiaveSettimana, iso, lunediDaChiave, lunediDi } from "@/lib/date";
+import { sessioneCorrente } from "@/lib/sessione";
 
 export const dynamic = "force-dynamic";
 
@@ -31,23 +33,31 @@ export default async function Pagina({
   );
 
   try {
-    const [clienti, sessioni, config, invii, richieste, fasce, iscritti, utenti, eccezioni] =
+    const sessione = await sessioneCorrente();
+    const trainerId = sessione.trainerId;
+    const [trainer, clienti, sessioni, config, invii, richieste, fasce, iscritti, utenti, eccezioni] =
       await Promise.all([
-      leggiClienti(),
-      leggiSessioni(settimana),
-      leggiConfig(),
-      leggiInvii(settimana),
-      contaRichieste(),
-      leggiDisponibilita(),
-      leggiIscrittiPerFascia(),
-      leggiUtenti(),
-      leggiEccezioni(prossimeSettimane),
+      leggiTrainer(trainerId),
+      leggiClienti(trainerId),
+      leggiSessioni(trainerId, settimana),
+      leggiConfig(trainerId),
+      leggiInvii(trainerId, settimana),
+      contaRichieste(trainerId),
+      leggiDisponibilita(trainerId),
+      leggiIscrittiPerFascia(trainerId),
+      leggiUtenti(trainerId),
+      leggiEccezioni(trainerId, prossimeSettimane),
       ]);
 
     return (
-      <Shell nomePt={config.nomePt} richieste={richieste}>
+      <Shell
+        nomePt={config.nomePt}
+        richieste={richieste}
+        amministratore={sessione.amministratore}
+      >
         <AgendaClient
           lunediIso={iso(lunedi)}
+          slug={trainer?.slug ?? ""}
           settimana={settimana}
           clienti={clienti}
           sessioni={sessioni}

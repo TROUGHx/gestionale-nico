@@ -33,7 +33,16 @@ if (!process.env.DATABASE_URL) {
 }
 
 const sql = neon(process.env.DATABASE_URL);
-const schema = await readFile(new URL("./schema.sql", import.meta.url), "utf8");
+
+// L'ordine conta: schema.sql crea le tabelle, multi-trainer.sql aggiunge il
+// proprietario e le correzioni ai dati che senza di lui non si potrebbero fare.
+const schema = (
+  await Promise.all(
+    ["./schema.sql", "./multi-trainer.sql"].map((f) =>
+      readFile(new URL(f, import.meta.url), "utf8")
+    )
+  )
+).join("\n");
 
 /**
  * Il driver accetta una istruzione per volta, quindi il file va spezzato sui

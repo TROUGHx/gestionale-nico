@@ -3,7 +3,13 @@
 import { useActionState, useState } from "react";
 import { accedi, registrati } from "@/actions";
 
-export default function AccessoPubblico({ nomePt }: { nomePt: string }) {
+export default function AccessoPubblico({
+  nomePt,
+  slug,
+}: {
+  nomePt: string;
+  slug: string;
+}) {
   const [modo, setModo] = useState<"accedi" | "registrati">("accedi");
 
   return (
@@ -41,13 +47,17 @@ export default function AccessoPubblico({ nomePt }: { nomePt: string }) {
           </button>
         </div>
 
-        {modo === "accedi" ? <FormAccedi nomePt={nomePt} /> : <FormRegistrati />}
+        {modo === "accedi" ? (
+          <FormAccedi nomePt={nomePt} slug={slug} />
+        ) : (
+          <FormRegistrati slug={slug} />
+        )}
       </div>
     </div>
   );
 }
 
-function FormAccedi({ nomePt }: { nomePt: string }) {
+function FormAccedi({ nomePt, slug }: { nomePt: string; slug: string }) {
   const [errore, azione, inCorso] = useActionState(
     async (stato: string | null, form: FormData) => {
       const esito = await accedi(stato, form);
@@ -58,6 +68,8 @@ function FormAccedi({ nomePt }: { nomePt: string }) {
 
   return (
     <form action={azione} style={{ display: "flex", flexDirection: "column", gap: 13 }}>
+      {/* Con quale trainer si sta entrando: lo dice l'indirizzo della pagina. */}
+      <input type="hidden" name="trainer" value={slug} />
       <div className="field">
         <label htmlFor="aEmail">Email</label>
         <input id="aEmail" name="email" type="email" required autoComplete="email" autoFocus />
@@ -87,7 +99,7 @@ function FormAccedi({ nomePt }: { nomePt: string }) {
   );
 }
 
-function FormRegistrati() {
+function FormRegistrati({ slug }: { slug: string }) {
   const [errore, azione, inCorso] = useActionState(
     async (stato: string | null, form: FormData) => {
       const esito = await registrati(stato, form);
@@ -98,6 +110,8 @@ function FormRegistrati() {
 
   return (
     <form action={azione} style={{ display: "flex", flexDirection: "column", gap: 13 }}>
+      <input type="hidden" name="trainer" value={slug} />
+
       {/* Campo esca contro i moduli compilati dai bot. */}
       <input
         type="text"

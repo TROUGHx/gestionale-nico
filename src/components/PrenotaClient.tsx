@@ -11,6 +11,7 @@ type Scelta = { settimana: string; giorno: number; ora: string; durata: number }
 
 export default function PrenotaClient({
   nomePt,
+  slug,
   lunediIso,
   settimane,
   fasce,
@@ -25,6 +26,8 @@ export default function PrenotaClient({
   oreDisdetta,
 }: {
   nomePt: string;
+  /** Il pezzo di indirizzo del trainer: serve a chi esce per tornare qui. */
+  slug: string;
   lunediIso: string;
   settimane: string[];
   fasce: Disponibilita[];
@@ -95,6 +98,7 @@ export default function PrenotaClient({
             <span className="brand-sub">{utente.nome}</span>
           </div>
           <form action={esciUtente} style={{ marginLeft: "auto" }}>
+            <input type="hidden" name="trainer" value={slug} />
             <button className="logout" type="submit">
               Esci
             </button>

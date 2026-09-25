@@ -8,17 +8,20 @@ import {
   leggiDisdette,
   leggiRichieste,
 } from "@/lib/db";
+import { sessioneCorrente } from "@/lib/sessione";
 
 export const dynamic = "force-dynamic";
 
 export default async function Pagina() {
   try {
+    const sessione = await sessioneCorrente();
+    const trainerId = sessione.trainerId;
     const [richieste, config, clienti, quante, disdette] = await Promise.all([
-      leggiRichieste(),
-      leggiConfig(),
-      leggiClienti(),
-      contaRichieste(),
-      leggiDisdette(),
+      leggiRichieste(trainerId),
+      leggiConfig(trainerId),
+      leggiClienti(trainerId),
+      contaRichieste(trainerId),
+      leggiDisdette(trainerId),
     ]);
 
     // Chi ha gia' una scheda con lo stesso numero: utile da mostrare, cosi'
@@ -33,7 +36,11 @@ export default async function Pagina() {
     }
 
     return (
-      <Shell nomePt={config.nomePt} richieste={quante}>
+      <Shell
+        nomePt={config.nomePt}
+        richieste={quante}
+        amministratore={sessione.amministratore}
+      >
         <RichiesteClient richieste={richieste} giaClienti={noti} disdette={disdette} />
       </Shell>
     );

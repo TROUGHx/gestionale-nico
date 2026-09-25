@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { COOKIE, tokenValido } from "@/lib/auth";
+import { COOKIE, sessioneDalToken } from "@/lib/auth";
 
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
@@ -10,8 +10,8 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const ok = await tokenValido(req.cookies.get(COOKIE)?.value);
-  if (ok) return NextResponse.next();
+  const sessione = await sessioneDalToken(req.cookies.get(COOKIE)?.value);
+  if (sessione) return NextResponse.next();
 
   const url = req.nextUrl.clone();
   url.pathname = "/login";

@@ -8,6 +8,7 @@ import {
   leggiSessioni,
 } from "@/lib/db";
 import { chiaveSettimana, iso, lunediDi } from "@/lib/date";
+import { sessioneCorrente } from "@/lib/sessione";
 
 export const dynamic = "force-dynamic";
 
@@ -16,15 +17,21 @@ export default async function Pagina() {
   const settimana = chiaveSettimana(lunedi);
 
   try {
+    const sessione = await sessioneCorrente();
+    const trainerId = sessione.trainerId;
     const [clienti, sessioni, config, richieste] = await Promise.all([
-      leggiClienti(),
-      leggiSessioni(settimana),
-      leggiConfig(),
-      contaRichieste(),
+      leggiClienti(trainerId),
+      leggiSessioni(trainerId, settimana),
+      leggiConfig(trainerId),
+      contaRichieste(trainerId),
     ]);
 
     return (
-      <Shell nomePt={config.nomePt} richieste={richieste}>
+      <Shell
+        nomePt={config.nomePt}
+        richieste={richieste}
+        amministratore={sessione.amministratore}
+      >
         <ImpostazioniClient
           config={config}
           clienti={clienti}

@@ -11,10 +11,22 @@ export default function LoginForm({ da }: { da: string }) {
       <form className="card logincard" action={azione}>
         <div>
           <div className="lg">Agenda PT</div>
-          <p className="ls">Inserisci la password per entrare.</p>
+          <p className="ls">Entra con la tua email e la tua password.</p>
         </div>
 
         <input type="hidden" name="da" value={da} />
+
+        <div className="field">
+          <label htmlFor="email">Email</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            autoFocus
+            required
+          />
+        </div>
 
         <div className="field">
           <label htmlFor="password">Password</label>
@@ -23,7 +35,6 @@ export default function LoginForm({ da }: { da: string }) {
             name="password"
             type="password"
             autoComplete="current-password"
-            autoFocus
             required
           />
         </div>

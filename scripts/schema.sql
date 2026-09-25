@@ -100,30 +100,6 @@ create table if not exists invii (
   primary key (settimana, cliente_id)
 );
 
--- Sedute doppie nello stesso giorno e alla stessa ora: le persone confluiscono
--- nella piu' vecchia e le altre righe spariscono. Rieseguibile: dopo la prima
--- volta non trova piu' nulla da unire.
-with principale as (
-  select settimana, giorno, ora, min(id) as tenuta
-  from sessioni group by settimana, giorno, ora
-)
-insert into sessione_clienti (sessione_id, cliente_id)
-select p.tenuta, sc.cliente_id
-from sessione_clienti sc
-join sessioni s on s.id = sc.sessione_id
-join principale p on p.settimana = s.settimana and p.giorno = s.giorno and p.ora = s.ora
-where s.id <> p.tenuta
-on conflict do nothing;
-
-with principale as (
-  select settimana, giorno, ora, min(id) as tenuta
-  from sessioni group by settimana, giorno, ora
-)
-delete from sessioni s
-using principale p
-where p.settimana = s.settimana and p.giorno = s.giorno and p.ora = s.ora
-  and s.id <> p.tenuta;
-
 -- Le prenotazioni sanno da quale account arrivano.
 alter table prenotazioni add column if not exists utente_id text references utenti (id) on delete set null;
 
@@ -148,16 +124,6 @@ create index if not exists eccezioni_settimana_idx on eccezioni (settimana);
 -- Quante ore prima un cliente puo' disdire da solo. 0 = non puo', deve
 -- scrivere al trainer.
 alter table config add column if not exists ore_disdetta int not null default 12;
-
--- Ripulisce le prenotazioni accettate rimaste senza la loro seduta: capitava
--- cancellando un allenamento dall'agenda, e lasciava chi l'aveva prenotato
--- bloccato su una fascia che in agenda non esisteva piu'. Rieseguibile.
-update prenotazioni p set stato = 'annullata'
-where p.stato = 'accettata'
-  and not exists (
-    select 1 from sessioni s
-    where s.settimana = p.settimana and s.giorno = p.giorno and s.ora = p.ora
-  );
 
 -- Soldi. Gli importi sono in centesimi: con i decimali in virgola mobile i
 -- totali finirebbero per sballare di qualche centesimo.
@@ -184,18 +150,12 @@ create table if not exists pagamenti (
 
 create index if not exists pagamenti_cliente_idx on pagamenti (cliente_id);
 
--- Iscrizioni gia' esistenti senza prezzo: si congela quello di adesso, cosi'
--- da qui in avanti non si muovono piu'. Rieseguibile.
-update sessione_clienti sc
-set prezzo = coalesce(
-  (select c.prezzo from clienti c where c.id = sc.cliente_id),
-  (select cf.prezzo_default from config cf where cf.id = 1),
-  3000
-)
-where sc.prezzo is null;
-
 -- Ogni singolo allenamento puo' essere segnato come pagato. Chi salda di
 -- volta in volta si gestisce cosi', spuntando la data; chi paga in blocco
 -- usa invece la tabella pagamenti. I due modi convivono: il dovuto conta
 -- solo gli allenamenti non spuntati, meno i pagamenti ricevuti.
 alter table sessione_clienti add column if not exists pagata boolean not null default false;
+
+-- Le correzioni ai dati che devono conoscere il trainer stanno in
+-- multi-trainer.sql, eseguito subito dopo questo file: qui il proprietario
+-- non esiste ancora.

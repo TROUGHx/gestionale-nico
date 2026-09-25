@@ -43,12 +43,15 @@ export default function DisponibilitaSettimana({
   autoConferma,
   iscritti,
   eccezioni,
+  slug,
   dentroFinestra = false,
 }: {
   fasce: Disponibilita[];
   autoConferma: boolean;
   iscritti: Record<string, Iscritto[]>;
   eccezioni: Eccezione[];
+  /** Il pezzo di indirizzo del trainer: il link pubblico e' solo suo. */
+  slug: string;
   /** Dentro una finestra il riquadro esterno e il titolo sono gia' li'. */
   dentroFinestra?: boolean;
 }) {
@@ -81,7 +84,8 @@ export default function DisponibilitaSettimana({
   const prenotatiNelGiorno = (g: number) =>
     fasce.filter((f) => f.giorno === g).flatMap(prenotatiSu);
 
-  const link = typeof window === "undefined" ? "" : `${window.location.origin}/prenota`;
+  const link =
+    typeof window === "undefined" ? "" : `${window.location.origin}/prenota/${slug}`;
   const ore = oreDelGiorno();
 
   const perGiorno: FasciaMostrata[][] = DAYS.map((_, g) =>

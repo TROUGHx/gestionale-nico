@@ -35,11 +35,12 @@ function soloData(v: unknown): string {
   return String(v).slice(0, 10);
 }
 
-export async function leggiClienti(): Promise<Cliente[]> {
+export async function leggiClienti(trainerId: string): Promise<Cliente[]> {
   const sql = client();
   const righe = (await sql`
     select id, nome, cognome, telefono, note, prezzo
     from clienti
+    where trainer_id = ${trainerId}
     order by lower(trim(nome || ' ' || cognome))
   `) as Record<string, unknown>[];
   return righe.map((r) => ({
@@ -52,7 +53,7 @@ export async function leggiClienti(): Promise<Cliente[]> {
   }));
 }
 
-export async function leggiSessioni(settimana: string): Promise<Sessione[]> {
+export async function leggiSessioni(trainerId: string, settimana: string): Promise<Sessione[]> {
   const sql = client();
   const righe = (await sql`
     select s.id, s.settimana, s.data, s.giorno, s.ora, s.durata, s.note,
@@ -62,7 +63,7 @@ export async function leggiSessioni(settimana: string): Promise<Sessione[]> {
            ) as clienti
     from sessioni s
     left join sessione_clienti sc on sc.sessione_id = s.id
-    where s.settimana = ${settimana}
+    where s.trainer_id = ${trainerId} and s.settimana = ${settimana}
     group by s.id
     order by s.giorno, s.ora
   `) as Record<string, unknown>[];
@@ -80,12 +81,12 @@ export async function leggiSessioni(settimana: string): Promise<Sessione[]> {
   }));
 }
 
-export async function leggiConfig(): Promise<Config> {
+export async function leggiConfig(trainerId: string): Promise<Config> {
   const sql = client();
   const righe = (await sql`
     select nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma,
            ore_disdetta, prezzo_default
-    from config where id = 1
+    from config where trainer_id = ${trainerId}
   `) as Record<string, unknown>[];
 
   if (!righe.length) return { ...CONFIG_DEFAULT };
@@ -107,11 +108,11 @@ export { client as sql };
 export type Invio = { impronta: string; inviatoIl: string };
 
 /** Chi e' gia' stato avvisato per questa settimana, con cosa gli era stato mandato. */
-export async function leggiInvii(settimana: string): Promise<Record<string, Invio>> {
+export async function leggiInvii(trainerId: string, settimana: string): Promise<Record<string, Invio>> {
   const sql = client();
   const righe = (await sql`
     select cliente_id, impronta, inviato_il
-    from invii where settimana = ${settimana}
+    from invii where trainer_id = ${trainerId} and settimana = ${settimana}
   `) as Record<string, unknown>[];
 
   const out: Record<string, Invio> = {};
@@ -150,10 +151,11 @@ export type Prenotazione = {
 };
 
 /** Le fasce aperte alle prenotazioni, in ordine di giorno e ora. */
-export async function leggiDisponibilita(): Promise<Disponibilita[]> {
+export async function leggiDisponibilita(trainerId: string): Promise<Disponibilita[]> {
   const sql = client();
   const righe = (await sql`
-    select id, giorno, ora, durata, posti from disponibilita order by giorno, ora
+    select id, giorno, ora, durata, posti from disponibilita
+    where trainer_id = ${trainerId} order by giorno, ora
   `) as Record<string, unknown>[];
   return righe.map((r) => ({
     id: String(r.id),
@@ -181,36 +183,40 @@ function mappaPrenotazione(r: Record<string, unknown>): Prenotazione {
 }
 
 /** Richieste ancora da decidere, la piu' vecchia per prima. */
-export async function leggiRichieste(): Promise<Prenotazione[]> {
+export async function leggiRichieste(trainerId: string): Promise<Prenotazione[]> {
   const sql = client();
   const righe = (await sql`
-    select * from prenotazioni where stato = 'attesa' order by data, ora, creato
+    select * from prenotazioni
+    where trainer_id = ${trainerId} and stato = 'attesa'
+    order by data, ora, creato
   `) as Record<string, unknown>[];
   return righe.map(mappaPrenotazione);
 }
 
 /** Quante richieste aspettano una risposta: serve per il contatore nel menu. */
-export async function contaRichieste(): Promise<number> {
+export async function contaRichieste(trainerId: string): Promise<number> {
   const sql = client();
   const righe = (await sql`
-    select count(*)::int as n from prenotazioni where stato = 'attesa'
+    select count(*)::int as n from prenotazioni
+    where trainer_id = ${trainerId} and stato = 'attesa'
   `) as { n: number }[];
   return righe[0]?.n ?? 0;
 }
 
 /** Richieste in attesa di una settimana: occupano posti sul link pubblico. */
-export async function leggiAttesaSettimana(settimane: string[]): Promise<Prenotazione[]> {
+export async function leggiAttesaSettimana(trainerId: string, settimane: string[]): Promise<Prenotazione[]> {
   if (!settimane.length) return [];
   const sql = client();
   const righe = (await sql`
     select * from prenotazioni
-    where stato = 'attesa' and settimana = any(${settimane})
+    where trainer_id = ${trainerId} and stato = 'attesa' and settimana = any(${settimane})
   `) as Record<string, unknown>[];
   return righe.map(mappaPrenotazione);
 }
 
 /** Quante persone sono gia' iscritte a ogni fascia, per piu' settimane insieme. */
 export async function leggiOccupazione(
+  trainerId: string,
   settimane: string[]
 ): Promise<Record<string, number>> {
   if (!settimane.length) return {};
@@ -219,7 +225,7 @@ export async function leggiOccupazione(
     select s.settimana, s.giorno, s.ora, count(sc.cliente_id)::int as persone
     from sessioni s
     left join sessione_clienti sc on sc.sessione_id = s.id
-    where s.settimana = any(${settimane})
+    where s.trainer_id = ${trainerId} and s.settimana = any(${settimane})
     group by s.settimana, s.giorno, s.ora
   `) as Record<string, unknown>[];
 
@@ -232,6 +238,7 @@ export async function leggiOccupazione(
 
 export type Utente = {
   id: string;
+  trainerId: string;
   nome: string;
   cognome: string;
   email: string;
@@ -243,6 +250,7 @@ export type Utente = {
 function mappaUtente(r: Record<string, unknown>): Utente {
   return {
     id: String(r.id),
+    trainerId: String(r.trainer_id ?? ""),
     nome: String(r.nome ?? ""),
     cognome: String(r.cognome ?? ""),
     email: String(r.email ?? ""),
@@ -255,26 +263,31 @@ function mappaUtente(r: Record<string, unknown>): Utente {
 export async function leggiUtente(id: string): Promise<Utente | null> {
   const sql = client();
   const righe = (await sql`
-    select id, nome, cognome, email, telefono, cliente_id, creato
+    select id, trainer_id, nome, cognome, email, telefono, cliente_id, creato
     from utenti where id = ${id}
   `) as Record<string, unknown>[];
   return righe.length ? mappaUtente(righe[0]) : null;
 }
 
-export async function leggiUtenti(): Promise<Utente[]> {
+export async function leggiUtenti(trainerId: string): Promise<Utente[]> {
   const sql = client();
   const righe = (await sql`
-    select id, nome, cognome, email, telefono, cliente_id, creato
-    from utenti order by lower(trim(nome || ' ' || cognome))
+    select id, trainer_id, nome, cognome, email, telefono, cliente_id, creato
+    from utenti where trainer_id = ${trainerId}
+    order by lower(trim(nome || ' ' || cognome))
   `) as Record<string, unknown>[];
   return righe.map(mappaUtente);
 }
 
 /** Le prenotazioni di un singolo account, dalla piu' recente. */
-export async function leggiPrenotazioniUtente(utenteId: string): Promise<Prenotazione[]> {
+export async function leggiPrenotazioniUtente(
+  trainerId: string,
+  utenteId: string
+): Promise<Prenotazione[]> {
   const sql = client();
   const righe = (await sql`
-    select * from prenotazioni where utente_id = ${utenteId}
+    select * from prenotazioni
+    where trainer_id = ${trainerId} and utente_id = ${utenteId}
     order by data desc, ora desc
   `) as Record<string, unknown>[];
   return righe.map(mappaPrenotazione);
@@ -287,7 +300,9 @@ export type Iscritto = { nome: string; data: string; stato: "in agenda" | "in at
  * e' gia' in agenda, sia chi aspetta una risposta. La chiave e' `giorno|ora`,
  * la stessa con cui sono identificate le disponibilita'.
  */
-export async function leggiIscrittiPerFascia(): Promise<Record<string, Iscritto[]>> {
+export async function leggiIscrittiPerFascia(
+  trainerId: string
+): Promise<Record<string, Iscritto[]>> {
   const sql = client();
 
   const [inAgenda, inAttesa] = (await Promise.all([
@@ -296,12 +311,12 @@ export async function leggiIscrittiPerFascia(): Promise<Record<string, Iscritto[
       from sessioni s
       join sessione_clienti sc on sc.sessione_id = s.id
       join clienti c on c.id = sc.cliente_id
-      where s.data >= current_date
+      where s.trainer_id = ${trainerId} and s.data >= current_date
       order by s.data
     `,
     sql`
       select giorno, ora, data, nome from prenotazioni
-      where stato = 'attesa' and data >= current_date
+      where trainer_id = ${trainerId} and stato = 'attesa' and data >= current_date
       order by data
     `,
   ])) as Record<string, unknown>[][];
@@ -327,6 +342,7 @@ export async function leggiIscrittiPerFascia(): Promise<Record<string, Iscritto[
  * chiunque abbia il link. Numeri, email e note non escono mai di qui.
  */
 export async function leggiNomiPerFascia(
+  trainerId: string,
   settimane: string[]
 ): Promise<Record<string, string[]>> {
   if (!settimane.length) return {};
@@ -340,11 +356,11 @@ export async function leggiNomiPerFascia(
       from sessioni s
       join sessione_clienti sc on sc.sessione_id = s.id
       join clienti c on c.id = sc.cliente_id
-      where s.settimana = any(${settimane})
+      where s.trainer_id = ${trainerId} and s.settimana = any(${settimane})
     `,
     sql`
       select settimana, giorno, ora, nome from prenotazioni
-      where stato = 'attesa' and settimana = any(${settimane})
+      where trainer_id = ${trainerId} and stato = 'attesa' and settimana = any(${settimane})
     `,
   ])) as Record<string, unknown>[][];
 
@@ -371,12 +387,12 @@ export type Eccezione = {
 };
 
 /** Gli scostamenti dalla settimana tipo, per le settimane indicate. */
-export async function leggiEccezioni(settimane: string[]): Promise<Eccezione[]> {
+export async function leggiEccezioni(trainerId: string, settimane: string[]): Promise<Eccezione[]> {
   if (!settimane.length) return [];
   const sql = client();
   const righe = (await sql`
     select id, settimana, giorno, ora, tipo, durata, posti
-    from eccezioni where settimana = any(${settimane})
+    from eccezioni where trainer_id = ${trainerId} and settimana = any(${settimane})
   `) as Record<string, unknown>[];
   return righe.map((r) => ({
     id: String(r.id),
@@ -395,6 +411,7 @@ export async function leggiEccezioni(settimane: string[]): Promise<Eccezione[]> 
  * messa in agenda a mano. Serve a non farle prenotare due volte la stessa ora.
  */
 export async function leggiFasceOccupateDa(
+  trainerId: string,
   utenteId: string,
   clienteId: string | null,
   settimane: string[]
@@ -409,7 +426,7 @@ export async function leggiFasceOccupateDa(
   // cancellato l'allenamento dall'agenda.
   const richieste = (await sql`
     select settimana, giorno, ora from prenotazioni
-    where utente_id = ${utenteId} and stato = 'attesa'
+    where trainer_id = ${trainerId} and utente_id = ${utenteId} and stato = 'attesa'
       and settimana = any(${settimane})
   `) as Record<string, unknown>[];
   for (const r of richieste) {
@@ -421,7 +438,8 @@ export async function leggiFasceOccupateDa(
       select s.settimana, s.giorno, s.ora
       from sessioni s
       join sessione_clienti sc on sc.sessione_id = s.id
-      where sc.cliente_id = ${clienteId} and s.settimana = any(${settimane})
+      where s.trainer_id = ${trainerId} and sc.cliente_id = ${clienteId}
+        and s.settimana = any(${settimane})
     `) as Record<string, unknown>[];
     for (const r of sedute) {
       chiavi.add(`${r.settimana}|${r.giorno}|${String(r.ora).slice(0, 5)}`);
@@ -448,6 +466,7 @@ export type AllenamentoMio = {
  * richieste ancora in attesa, che in agenda non ci sono ancora.
  */
 export async function leggiAllenamentiUtente(
+  trainerId: string,
   utenteId: string,
   clienteId: string | null
 ): Promise<AllenamentoMio[]> {
@@ -459,7 +478,8 @@ export async function leggiAllenamentiUtente(
       select s.id, s.data, s.giorno, s.ora, s.durata, s.note
       from sessioni s
       join sessione_clienti sc on sc.sessione_id = s.id
-      where sc.cliente_id = ${clienteId} and s.data >= current_date
+      where s.trainer_id = ${trainerId} and sc.cliente_id = ${clienteId}
+        and s.data >= current_date
       order by s.data, s.ora
     `) as Record<string, unknown>[];
     for (const r of sedute) {
@@ -477,7 +497,8 @@ export async function leggiAllenamentiUtente(
 
   const attesa = (await sql`
     select id, data, giorno, ora, durata, note from prenotazioni
-    where utente_id = ${utenteId} and stato = 'attesa' and data >= current_date
+    where trainer_id = ${trainerId} and utente_id = ${utenteId}
+      and stato = 'attesa' and data >= current_date
     order by data, ora
   `) as Record<string, unknown>[];
   for (const r of attesa) {
@@ -496,11 +517,12 @@ export async function leggiAllenamentiUtente(
 }
 
 /** Le disdette degli ultimi giorni, per farle notare al trainer. */
-export async function leggiDisdette(giorni = 14): Promise<Prenotazione[]> {
+export async function leggiDisdette(trainerId: string, giorni = 14): Promise<Prenotazione[]> {
   const sql = client();
   const righe = (await sql`
     select * from prenotazioni
-    where stato = 'annullata' and creato > now() - (${giorni} || ' days')::interval
+    where trainer_id = ${trainerId} and stato = 'annullata'
+      and creato > now() - (${giorni} || ' days')::interval
     order by creato desc
     limit 20
   `) as Record<string, unknown>[];
@@ -519,7 +541,7 @@ export type Presenze = { totale: number; mese: number; ultima: string | null };
  * in ora locale: il database ragiona in UTC e vicino a mezzanotte
  * sposterebbe le sedute di un giorno.
  */
-export async function leggiPresenze(): Promise<Record<string, Presenze>> {
+export async function leggiPresenze(trainerId: string): Promise<Record<string, Presenze>> {
   const sql = client();
   const ora = new Date();
   const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
@@ -537,7 +559,8 @@ export async function leggiPresenze(): Promise<Record<string, Presenze>> {
            max(s.data) as ultima
     from sessioni s
     join sessione_clienti sc on sc.sessione_id = s.id
-    where (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
+    where s.trainer_id = ${trainerId}
+      and (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
           < ${adesso}::timestamp
     group by sc.cliente_id
   `) as Record<string, unknown>[];
@@ -576,7 +599,7 @@ export type Conto = {
  * sempre a zero), chi paga ogni tanto (saldo a debito) e chi paga in anticipo
  * (saldo a credito, che gli allenamenti consumano).
  */
-export async function leggiConti(): Promise<Record<string, Conto>> {
+export async function leggiConti(trainerId: string): Promise<Record<string, Conto>> {
   const sql = client();
   const ora = new Date();
   const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
@@ -589,12 +612,15 @@ export async function leggiConti(): Promise<Record<string, Conto>> {
       select sc.cliente_id, coalesce(sum(sc.prezzo), 0)::int as totale
       from sessioni s
       join sessione_clienti sc on sc.sessione_id = s.id
-      where not sc.pagata
+      where s.trainer_id = ${trainerId} and not sc.pagata
         and (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
             < ${adesso}::timestamp
       group by sc.cliente_id
     `,
-    sql`select cliente_id, coalesce(sum(importo), 0)::int as totale from pagamenti group by cliente_id`,
+    sql`
+      select cliente_id, coalesce(sum(importo), 0)::int as totale from pagamenti
+      where trainer_id = ${trainerId} group by cliente_id
+    `,
   ])) as Record<string, unknown>[][];
 
   const out: Record<string, Conto> = {};
@@ -606,11 +632,12 @@ export async function leggiConti(): Promise<Record<string, Conto>> {
 }
 
 /** Gli ultimi pagamenti di un cliente, dal piu' recente. */
-export async function leggiPagamenti(clienteId: string): Promise<Pagamento[]> {
+export async function leggiPagamenti(trainerId: string, clienteId: string): Promise<Pagamento[]> {
   const sql = client();
   const righe = (await sql`
     select id, cliente_id, importo, data, nota from pagamenti
-    where cliente_id = ${clienteId} order by data desc, creato desc limit 30
+    where trainer_id = ${trainerId} and cliente_id = ${clienteId}
+    order by data desc, creato desc limit 30
   `) as Record<string, unknown>[];
   return righe.map((r) => ({
     id: String(r.id),
@@ -631,7 +658,7 @@ export type VoceStorico = {
 };
 
 /** Gli allenamenti gia' fatti da una persona, dal piu' recente. */
-export async function leggiStorico(clienteId: string): Promise<VoceStorico[]> {
+export async function leggiStorico(trainerId: string, clienteId: string): Promise<VoceStorico[]> {
   const sql = client();
   const ora = new Date();
   const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
@@ -643,7 +670,7 @@ export async function leggiStorico(clienteId: string): Promise<VoceStorico[]> {
     select s.id, s.data, s.ora, s.durata, coalesce(sc.prezzo, 0)::int as prezzo, sc.pagata
     from sessioni s
     join sessione_clienti sc on sc.sessione_id = s.id
-    where sc.cliente_id = ${clienteId}
+    where s.trainer_id = ${trainerId} and sc.cliente_id = ${clienteId}
       and (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
           < ${adesso}::timestamp
     order by s.data desc, s.ora desc
@@ -658,4 +685,65 @@ export async function leggiStorico(clienteId: string): Promise<VoceStorico[]> {
     prezzo: Number(r.prezzo),
     pagata: r.pagata === true,
   }));
+}
+
+export type Trainer = {
+  id: string;
+  nome: string;
+  email: string;
+  slug: string;
+  amministratore: boolean;
+  attivo: boolean;
+};
+
+function mappaTrainer(r: Record<string, unknown>): Trainer {
+  return {
+    id: String(r.id),
+    nome: String(r.nome ?? ""),
+    email: String(r.email ?? ""),
+    slug: String(r.slug ?? ""),
+    amministratore: r.amministratore === true,
+    attivo: r.attivo === true,
+  };
+}
+
+export async function leggiTrainer(id: string): Promise<Trainer | null> {
+  const sql = client();
+  const righe = (await sql`
+    select id, nome, email, slug, amministratore, attivo from trainer where id = ${id}
+  `) as Record<string, unknown>[];
+  return righe.length ? mappaTrainer(righe[0]) : null;
+}
+
+/** Il trainer dietro a un link pubblico, cercato per il suo pezzo di indirizzo. */
+export async function leggiTrainerDaSlug(slug: string): Promise<Trainer | null> {
+  const sql = client();
+  const righe = (await sql`
+    select id, nome, email, slug, amministratore, attivo from trainer
+    where slug = ${slug} and attivo
+  `) as Record<string, unknown>[];
+  return righe.length ? mappaTrainer(righe[0]) : null;
+}
+
+export async function leggiTrainers(): Promise<Trainer[]> {
+  const sql = client();
+  const righe = (await sql`
+    select id, nome, email, slug, amministratore, attivo from trainer order by nome
+  `) as Record<string, unknown>[];
+  return righe.map(mappaTrainer);
+}
+
+/** Quanti clienti e quante sedute ha ciascun trainer: per la pagina di gestione. */
+export async function leggiRiepilogoTrainer(): Promise<Record<string, { clienti: number; sedute: number }>> {
+  const sql = client();
+  const [c, s] = (await Promise.all([
+    sql`select trainer_id, count(*)::int as n from clienti group by trainer_id`,
+    sql`select trainer_id, count(*)::int as n from sessioni group by trainer_id`,
+  ])) as Record<string, unknown>[][];
+
+  const out: Record<string, { clienti: number; sedute: number }> = {};
+  const tocca = (id: string) => (out[id] ??= { clienti: 0, sedute: 0 });
+  for (const r of c) tocca(String(r.trainer_id)).clienti = Number(r.n);
+  for (const r of s) tocca(String(r.trainer_id)).sedute = Number(r.n);
+  return out;
 }

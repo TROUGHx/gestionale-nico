@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { leggiPagamenti, leggiStorico } from "@/lib/db";
+import { sessioneCorrente } from "@/lib/sessione";
 
 /**
  * Storico degli allenamenti e versamenti di un cliente. Si carica quando si
@@ -10,9 +11,10 @@ export async function GET(req: NextRequest) {
   const cliente = req.nextUrl.searchParams.get("cliente") ?? "";
   if (!cliente) return NextResponse.json({ storico: [], pagamenti: [] });
   try {
+    const { trainerId } = await sessioneCorrente();
     const [storico, pagamenti] = await Promise.all([
-      leggiStorico(cliente),
-      leggiPagamenti(cliente),
+      leggiStorico(trainerId, cliente),
+      leggiPagamenti(trainerId, cliente),
     ]);
     return NextResponse.json({ storico, pagamenti });
   } catch {

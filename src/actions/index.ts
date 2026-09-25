@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { sql } from "@/lib/db";
-import { COOKIE, COOKIE_OPTS, creaToken, passwordCorretta } from "@/lib/auth";
+import { leggiTrainerDaSlug, sql } from "@/lib/db";
+import { COOKIE, COOKIE_OPTS, creaToken } from "@/lib/auth";
+import { sessioneCorrente } from "@/lib/sessione";
 import {
   COOKIE_UTENTE,
   COOKIE_UTENTE_OPTS,
@@ -29,11 +30,15 @@ function soloDataLocale(v: unknown): string {
 }
 
 /** La tariffa da congelare su un'iscrizione: quella del cliente, o quella predefinita. */
-async function tariffaDi(clienteId: string): Promise<number> {
+async function tariffaDi(trainerId: string, clienteId: string): Promise<number> {
   const db = sql();
   const righe = (await db`
-    select coalesce(c.prezzo, (select prezzo_default from config where id = 1), 3000)::int as p
-    from clienti c where c.id = ${clienteId}
+    select coalesce(
+             c.prezzo,
+             (select prezzo_default from config where trainer_id = ${trainerId}),
+             3000
+           )::int as p
+    from clienti c where c.id = ${clienteId} and c.trainer_id = ${trainerId}
   `) as { p: number }[];
   return righe[0]?.p ?? 3000;
 }
@@ -49,17 +54,26 @@ function testo(v: FormDataEntryValue | null, max = 300) {
 /* ---------------- accesso ---------------- */
 
 export async function entra(_stato: string | null, form: FormData) {
+  const email = emailNormalizzata(String(form.get("email") ?? ""));
   const password = String(form.get("password") ?? "");
-  if (!passwordCorretta(password)) {
-    return "Password sbagliata.";
-  }
+  if (!email || !password) return "Inserisci email e password.";
 
-  // Password giusta ma chiave di firma assente o troppo corta: e' un errore di
-  // configurazione del server, non dell'utente. Senza questo controllo la
-  // pagina si limiterebbe a schiantarsi con "server-side exception".
+  const righe = (await sql()`
+    select id, impronta, amministratore, attivo from trainer where email = ${email}
+  `) as { id: string; impronta: string; amministratore: boolean; attivo: boolean }[];
+
+  // Stesso messaggio in ogni caso: non si rivela quali email esistono.
+  if (!righe.length || !(await passwordCombacia(password, righe[0].impronta))) {
+    return "Email o password non corretti.";
+  }
+  if (!righe[0].attivo) return "Questo accesso è stato disattivato.";
+
   let token: string;
   try {
-    token = await creaToken();
+    token = await creaToken({
+      trainerId: righe[0].id,
+      amministratore: righe[0].amministratore === true,
+    });
   } catch {
     return "Accesso non configurato: manca AUTH_SECRET sul server (serve una stringa di almeno 16 caratteri). Impostala fra le variabili d'ambiente e rilancia il deploy.";
   }
@@ -101,23 +115,26 @@ export async function creaCliente(_stato: string | null, form: FormData): Promis
   if (email && !emailValida(email)) return "Controlla l'indirizzo email.";
   if (password && password.length < 8) return "La password deve avere almeno 8 caratteri.";
 
+  const { trainerId } = await sessioneCorrente();
   const db = sql();
   if (email) {
-    const gia = (await db`select id from utenti where email = ${email}`) as { id: string }[];
+    const gia = (await db`
+      select id from utenti where email = ${email} and trainer_id = ${trainerId}
+    `) as { id: string }[];
     if (gia.length) return "Esiste già un account con questa email.";
   }
 
   const cid = id();
   await db`
-    insert into clienti (id, nome, cognome, telefono, note, prezzo)
-    values (${cid}, ${nome}, ${cognome}, ${telefono}, ${testo(form.get("note"))},
-            ${inCentesimi(String(form.get("prezzo") ?? ""))})
+    insert into clienti (id, trainer_id, nome, cognome, telefono, note, prezzo)
+    values (${cid}, ${trainerId}, ${nome}, ${cognome}, ${telefono},
+            ${testo(form.get("note"))}, ${inCentesimi(String(form.get("prezzo") ?? ""))})
   `;
 
   if (email) {
     await db`
-      insert into utenti (id, nome, cognome, email, telefono, impronta, cliente_id)
-      values (${id()}, ${nome}, ${cognome}, ${email}, ${telefono},
+      insert into utenti (id, trainer_id, nome, cognome, email, telefono, impronta, cliente_id)
+      values (${id()}, ${trainerId}, ${nome}, ${cognome}, ${email}, ${telefono},
               ${await improntaPassword(password)}, ${cid})
     `;
   }
@@ -147,9 +164,11 @@ export async function aggiornaCliente(
   if (email && !emailValida(email)) return "Controlla l'indirizzo email.";
   if (password && password.length < 8) return "La password deve avere almeno 8 caratteri.";
 
+  const { trainerId } = await sessioneCorrente();
   const db = sql();
   const conti = (await db`
-    select id, email from utenti where cliente_id = ${cid} limit 1
+    select id, email from utenti
+    where cliente_id = ${cid} and trainer_id = ${trainerId} limit 1
   `) as { id: string; email: string }[];
   const conto = conti[0];
 
@@ -158,7 +177,9 @@ export async function aggiornaCliente(
 
   if (email) {
     const altrui = (await db`
-      select id from utenti where email = ${email} and cliente_id is distinct from ${cid}
+      select id from utenti
+      where email = ${email} and trainer_id = ${trainerId}
+        and cliente_id is distinct from ${cid}
     `) as { id: string }[];
     if (altrui.length) return "Questa email è già usata da un altro account.";
   }
@@ -168,7 +189,7 @@ export async function aggiornaCliente(
     set nome = ${nome}, cognome = ${cognome}, telefono = ${telefono},
         note = ${testo(form.get("note"))},
         prezzo = ${inCentesimi(String(form.get("prezzo") ?? ""))}
-    where id = ${cid}
+    where id = ${cid} and trainer_id = ${trainerId}
   `;
 
   if (conto) {
@@ -184,8 +205,8 @@ export async function aggiornaCliente(
     `;
   } else if (email && password) {
     await db`
-      insert into utenti (id, nome, cognome, email, telefono, impronta, cliente_id)
-      values (${id()}, ${nome}, ${cognome}, ${email}, ${telefono},
+      insert into utenti (id, trainer_id, nome, cognome, email, telefono, impronta, cliente_id)
+      values (${id()}, ${trainerId}, ${nome}, ${cognome}, ${email}, ${telefono},
               ${await improntaPassword(password)}, ${cid})
     `;
   }
@@ -195,16 +216,18 @@ export async function aggiornaCliente(
 }
 
 export async function eliminaCliente(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const cid = testo(form.get("id"), 40);
   if (!cid) return;
   // sessione_clienti ha la cascata: il cliente sparisce anche dagli allenamenti.
-  await sql()`delete from clienti where id = ${cid}`;
+  await sql()`delete from clienti where id = ${cid} and trainer_id = ${trainerId}`;
   revalidatePath("/", "layout");
 }
 
 /* ---------------- sessioni ---------------- */
 
 export async function salvaSessione(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const settimana = testo(form.get("settimana"), 10);
   const lunedi = lunediDaChiave(settimana);
   if (!lunedi) return;
@@ -229,11 +252,12 @@ export async function salvaSessione(form: FormData) {
     }
     const uid = voce.slice(2);
     const righe = (await sql()`
-      select nome, cognome, telefono from utenti where id = ${uid}
+      select nome, cognome, telefono from utenti
+      where id = ${uid} and trainer_id = ${trainerId}
     `) as { nome: string; cognome: string; telefono: string }[];
     if (!righe.length) continue;
 
-    const cid = await trovaOCreaCliente({
+    const cid = await trovaOCreaCliente(trainerId, {
       nome: righe[0].nome,
       cognome: righe[0].cognome,
       telefono: righe[0].telefono,
@@ -243,16 +267,29 @@ export async function salvaSessione(form: FormData) {
     clienti.push(cid);
   }
 
-  const sid = testo(form.get("id"), 40) || id();
+  const db = sql();
+
+  // L'id della seduta arriva dal modulo: prima di riscriverla bisogna
+  // accertarsi che sia davvero di chi la sta salvando. Un id che non esiste
+  // e' una seduta nuova; un id di un collega non si tocca.
+  const richiesto = testo(form.get("id"), 40);
+  if (richiesto) {
+    const sua = (await db`
+      select trainer_id from sessioni where id = ${richiesto}
+    `) as { trainer_id: string | null }[];
+    if (sua.length && sua[0].trainer_id !== trainerId) return;
+  }
+
+  const sid = richiesto || id();
   const data = iso(addGiorni(lunedi, giorno));
 
-  const db = sql();
   await db`
-    insert into sessioni (id, settimana, data, giorno, ora, durata, note)
-    values (${sid}, ${settimana}, ${data}, ${giorno}, ${ora}, ${durata}, ${note})
+    insert into sessioni (id, trainer_id, settimana, data, giorno, ora, durata, note)
+    values (${sid}, ${trainerId}, ${settimana}, ${data}, ${giorno}, ${ora}, ${durata}, ${note})
     on conflict (id) do update set
       settimana = excluded.settimana, data = excluded.data, giorno = excluded.giorno,
       ora = excluded.ora, durata = excluded.durata, note = excluded.note
+    where sessioni.trainer_id = ${trainerId}
   `;
 
   // Stesso giorno e stessa ora: invece di lasciare due righe affiancate in
@@ -260,10 +297,19 @@ export async function salvaSessione(form: FormData) {
   // salvata sopravvive con la sua durata e la sua nota, e assorbe le altre.
   const gemelle = (await db`
     select id from sessioni
-    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and id <> ${sid}
+    where trainer_id = ${trainerId} and settimana = ${settimana}
+      and giorno = ${giorno} and ora = ${ora} and id <> ${sid}
   `) as { id: string }[];
 
-  const assorbiti = new Set(clienti);
+  // Anche gli id dei clienti arrivano dal modulo: si tengono solo quelli in
+  // rubrica da questo trainer.
+  const suoi = clienti.length
+    ? ((await db`
+        select id from clienti where trainer_id = ${trainerId} and id = any(${clienti})
+      `) as { id: string }[]).map((r) => r.id)
+    : [];
+
+  const assorbiti = new Set(suoi);
   for (const g of gemelle) {
     const dentro = (await db`
       select cliente_id from sessione_clienti where sessione_id = ${g.id}
@@ -277,7 +323,7 @@ export async function salvaSessione(form: FormData) {
   for (const cid of assorbiti) {
     await db`
       insert into sessione_clienti (sessione_id, cliente_id, prezzo)
-      values (${sid}, ${cid}, ${await tariffaDi(cid)})
+      values (${sid}, ${cid}, ${await tariffaDi(trainerId, cid)})
       on conflict do nothing
     `;
   }
@@ -285,6 +331,7 @@ export async function salvaSessione(form: FormData) {
 }
 
 export async function eliminaSessione(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const sid = testo(form.get("id"), 40);
   if (!sid) return;
 
@@ -295,16 +342,18 @@ export async function eliminaSessione(form: FormData) {
   await db`
     update prenotazioni p set stato = 'annullata'
     from sessioni s
-    where s.id = ${sid} and p.stato = 'accettata'
+    where s.id = ${sid} and s.trainer_id = ${trainerId} and p.stato = 'accettata'
+      and p.trainer_id = ${trainerId}
       and p.settimana = s.settimana and p.giorno = s.giorno and p.ora = s.ora
   `;
-  await db`delete from sessioni where id = ${sid}`;
+  await db`delete from sessioni where id = ${sid} and trainer_id = ${trainerId}`;
   revalidatePath("/", "layout");
 }
 
 /* ---------------- impostazioni ---------------- */
 
 export async function salvaConfig(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const cfg: Config = {
     nomePt: testo(form.get("nomePt"), 60),
     prefisso: testo(form.get("prefisso"), 6) || "+39",
@@ -318,11 +367,11 @@ export async function salvaConfig(form: FormData) {
   if (cfg.oraFine <= cfg.oraInizio) cfg.oraFine = cfg.oraInizio + 1;
 
   await sql()`
-    insert into config (id, nome_pt, prefisso, ora_inizio, ora_fine, template,
+    insert into config (trainer_id, nome_pt, prefisso, ora_inizio, ora_fine, template,
                         auto_conferma, ore_disdetta, prezzo_default)
-    values (1, ${cfg.nomePt}, ${cfg.prefisso}, ${cfg.oraInizio}, ${cfg.oraFine},
+    values (${trainerId}, ${cfg.nomePt}, ${cfg.prefisso}, ${cfg.oraInizio}, ${cfg.oraFine},
             ${cfg.template}, ${cfg.autoConferma}, ${cfg.oreDisdetta}, ${cfg.prezzoDefault})
-    on conflict (id) do update set
+    on conflict (trainer_id) do update set
       nome_pt = excluded.nome_pt, prefisso = excluded.prefisso,
       ora_inizio = excluded.ora_inizio, ora_fine = excluded.ora_fine,
       template = excluded.template, auto_conferma = excluded.auto_conferma,
@@ -334,6 +383,7 @@ export async function salvaConfig(form: FormData) {
 /* ---------------- dati di esempio ---------------- */
 
 export async function caricaEsempio(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const settimana = testo(form.get("settimana"), 10) || chiaveSettimana(new Date());
   const lunedi = lunediDaChiave(settimana);
   if (!lunedi) return;
@@ -349,8 +399,8 @@ export async function caricaEsempio(form: FormData) {
     const cid = id();
     ids.push(cid);
     await db`
-      insert into clienti (id, nome, cognome, telefono, note)
-      values (${cid}, ${e.nome}, ${e.cognome}, '', ${e.note})
+      insert into clienti (id, trainer_id, nome, cognome, telefono, note)
+      values (${cid}, ${trainerId}, ${e.nome}, ${e.cognome}, '', ${e.note})
     `;
   }
 
@@ -363,14 +413,14 @@ export async function caricaEsempio(form: FormData) {
   for (const s of sedute) {
     const sid = id();
     await db`
-      insert into sessioni (id, settimana, data, giorno, ora, durata, note)
-      values (${sid}, ${settimana}, ${iso(addGiorni(lunedi, s.giorno))}, ${s.giorno},
-              ${s.ora}, ${s.durata}, ${s.note})
+      insert into sessioni (id, trainer_id, settimana, data, giorno, ora, durata, note)
+      values (${sid}, ${trainerId}, ${settimana}, ${iso(addGiorni(lunedi, s.giorno))},
+              ${s.giorno}, ${s.ora}, ${s.durata}, ${s.note})
     `;
     for (const cid of s.clienti) {
       await db`
         insert into sessione_clienti (sessione_id, cliente_id, prezzo)
-        values (${sid}, ${cid}, ${await tariffaDi(cid)})
+        values (${sid}, ${cid}, ${await tariffaDi(trainerId, cid)})
       `;
     }
   }
@@ -381,14 +431,15 @@ export async function caricaEsempio(form: FormData) {
 
 /** Registra che una persona e' stata avvisata, con gli orari che le sono arrivati. */
 export async function segnaInviato(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const settimana = testo(form.get("settimana"), 10);
   const cliente = testo(form.get("cliente"), 40);
   const impronta = testo(form.get("impronta"), 20);
   if (!settimana || !cliente || !impronta) return;
 
   await sql()`
-    insert into invii (settimana, cliente_id, impronta, inviato_il)
-    values (${settimana}, ${cliente}, ${impronta}, now())
+    insert into invii (trainer_id, settimana, cliente_id, impronta, inviato_il)
+    values (${trainerId}, ${settimana}, ${cliente}, ${impronta}, now())
     on conflict (settimana, cliente_id) do update set
       impronta = excluded.impronta, inviato_il = excluded.inviato_il
   `;
@@ -397,11 +448,15 @@ export async function segnaInviato(form: FormData) {
 
 /** Toglie la spunta: la persona torna fra quelle da avvisare. */
 export async function annullaInvio(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const settimana = testo(form.get("settimana"), 10);
   const cliente = testo(form.get("cliente"), 40);
   if (!settimana || !cliente) return;
 
-  await sql()`delete from invii where settimana = ${settimana} and cliente_id = ${cliente}`;
+  await sql()`
+    delete from invii
+    where trainer_id = ${trainerId} and settimana = ${settimana} and cliente_id = ${cliente}
+  `;
   revalidatePath("/", "layout");
 }
 
@@ -414,6 +469,7 @@ export async function annullaInvio(form: FormData) {
  * creare doppioni.
  */
 export async function apriFasce(form: FormData): Promise<string> {
+  const { trainerId } = await sessioneCorrente();
   const giorni = form
     .getAll("giorni")
     .map((v) => Number(v))
@@ -437,10 +493,9 @@ export async function apriFasce(form: FormData): Promise<string> {
   if (quante * giorni.length > 120) return "Troppe fasce in una volta: restringi l'intervallo.";
 
   const db = sql();
-  const esistenti = (await db`select giorno, ora from disponibilita`) as {
-    giorno: number;
-    ora: string;
-  }[];
+  const esistenti = (await db`
+    select giorno, ora from disponibilita where trainer_id = ${trainerId}
+  `) as { giorno: number; ora: string }[];
   const gia = new Set(esistenti.map((e) => `${e.giorno}|${String(e.ora).slice(0, 5)}`));
 
   let aggiunte = 0;
@@ -450,8 +505,8 @@ export async function apriFasce(form: FormData): Promise<string> {
       if (gia.has(`${giorno}|${ora}`)) continue;
       gia.add(`${giorno}|${ora}`);
       await db`
-        insert into disponibilita (id, giorno, ora, durata, posti)
-        values (${id()}, ${giorno}, ${ora}, ${durata}, ${posti})
+        insert into disponibilita (id, trainer_id, giorno, ora, durata, posti)
+        values (${id()}, ${trainerId}, ${giorno}, ${ora}, ${durata}, ${posti})
       `;
       aggiunte++;
     }
@@ -464,16 +519,20 @@ export async function apriFasce(form: FormData): Promise<string> {
 
 /** Chiude tutte le fasce di un giorno. */
 export async function svuotaGiorno(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const giorno = Number(form.get("giorno") ?? -1);
   if (!Number.isInteger(giorno) || giorno < 0 || giorno > 6) return;
-  await sql()`delete from disponibilita where giorno = ${giorno}`;
+  await sql()`
+    delete from disponibilita where giorno = ${giorno} and trainer_id = ${trainerId}
+  `;
   revalidatePath("/", "layout");
 }
 
 export async function eliminaDisponibilita(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const did = testo(form.get("id"), 40);
   if (!did) return;
-  await sql()`delete from disponibilita where id = ${did}`;
+  await sql()`delete from disponibilita where id = ${did} and trainer_id = ${trainerId}`;
   revalidatePath("/", "layout");
 }
 
@@ -484,19 +543,21 @@ export async function eliminaDisponibilita(form: FormData) {
  * quando si accetta una prenotazione sia quando il trainer mette in agenda un
  * utente registrato che non ha ancora una scheda.
  */
-async function trovaOCreaCliente(dati: {
-  nome: string;
-  cognome?: string;
-  telefono: string;
-  note: string;
-}) {
+async function trovaOCreaCliente(
+  trainerId: string,
+  dati: { nome: string; cognome?: string; telefono: string; note: string }
+) {
   const db = sql();
   const solocifre = dati.telefono.replace(/\D/g, "");
 
+  // La ricerca per numero resta dentro il trainer: due trainer diversi
+  // possono benissimo seguire la stessa persona, e non devono condividerne
+  // la scheda.
   if (solocifre) {
     const trovati = (await db`
       select id from clienti
-      where regexp_replace(telefono, '[^0-9]', '', 'g') = ${solocifre}
+      where trainer_id = ${trainerId}
+        and regexp_replace(telefono, '[^0-9]', '', 'g') = ${solocifre}
       limit 1
     `) as { id: string }[];
     if (trovati.length) return trovati[0].id;
@@ -504,8 +565,9 @@ async function trovaOCreaCliente(dati: {
 
   const cid = id();
   await db`
-    insert into clienti (id, nome, cognome, telefono, note)
-    values (${cid}, ${dati.nome}, ${dati.cognome ?? ""}, ${dati.telefono}, ${dati.note})
+    insert into clienti (id, trainer_id, nome, cognome, telefono, note)
+    values (${cid}, ${trainerId}, ${dati.nome}, ${dati.cognome ?? ""}, ${dati.telefono},
+            ${dati.note})
   `;
   return cid;
 }
@@ -518,6 +580,7 @@ async function trovaOCreaCliente(dati: {
  * percorsi non possono divergere.
  */
 async function confermaInAgenda(p: {
+  trainerId: string;
   settimana: string;
   giorno: number;
   ora: string;
@@ -528,7 +591,7 @@ async function confermaInAgenda(p: {
   utenteId: string;
 }) {
   const db = sql();
-  const clienteId = await trovaOCreaCliente({
+  const clienteId = await trovaOCreaCliente(p.trainerId, {
     nome: p.nome,
     telefono: p.telefono,
     note: p.note ? `Dal link pubblico: ${p.note}` : "Arrivato dal link pubblico",
@@ -540,7 +603,8 @@ async function confermaInAgenda(p: {
 
   const esistenti = (await db`
     select id from sessioni
-    where settimana = ${p.settimana} and giorno = ${p.giorno} and ora = ${p.ora}
+    where trainer_id = ${p.trainerId} and settimana = ${p.settimana}
+      and giorno = ${p.giorno} and ora = ${p.ora}
     limit 1
   `) as { id: string }[];
 
@@ -548,13 +612,14 @@ async function confermaInAgenda(p: {
   if (!sessioneId) {
     sessioneId = id();
     await db`
-      insert into sessioni (id, settimana, data, giorno, ora, durata, note)
-      values (${sessioneId}, ${p.settimana}, ${data}, ${p.giorno}, ${p.ora}, ${p.durata}, '')
+      insert into sessioni (id, trainer_id, settimana, data, giorno, ora, durata, note)
+      values (${sessioneId}, ${p.trainerId}, ${p.settimana}, ${data}, ${p.giorno}, ${p.ora},
+              ${p.durata}, '')
     `;
   }
   await db`
     insert into sessione_clienti (sessione_id, cliente_id, prezzo)
-    values (${sessioneId}, ${clienteId}, ${await tariffaDi(clienteId)})
+    values (${sessioneId}, ${clienteId}, ${await tariffaDi(p.trainerId, clienteId)})
     on conflict do nothing
   `;
 
@@ -584,11 +649,15 @@ export async function creaPrenotazione(
   if (!uid) return "Accedi per prenotare.";
 
   const suoi = (await sql()`
-    select nome, cognome, telefono from utenti where id = ${uid}
-  `) as { nome: string; cognome: string; telefono: string }[];
+    select nome, cognome, telefono, trainer_id from utenti where id = ${uid}
+  `) as { nome: string; cognome: string; telefono: string; trainer_id: string }[];
   if (!suoi.length) return "Accedi per prenotare.";
   const nome = `${suoi[0].nome} ${suoi[0].cognome}`.trim();
   const telefono = suoi[0].telefono;
+  // Il trainer non arriva mai dal modulo: e' quello a cui l'account e'
+  // iscritto, altrimenti dal link pubblico si potrebbe scrivere nell'agenda
+  // di un collega.
+  const trainerId = suoi[0].trainer_id;
 
   const note = testo(form.get("note"), 200);
   const settimana = testo(form.get("settimana"), 10);
@@ -604,7 +673,8 @@ export async function creaPrenotazione(
 
   // La fascia dev'essere una di quelle aperte dal trainer.
   const fasce = (await db`
-    select durata, posti from disponibilita where giorno = ${giorno} and ora = ${ora}
+    select durata, posti from disponibilita
+    where trainer_id = ${trainerId} and giorno = ${giorno} and ora = ${ora}
   `) as { durata: number; posti: number }[];
   if (!fasce.length) return "Questo orario non è più disponibile.";
   const { durata, posti } = fasce[0];
@@ -619,7 +689,8 @@ export async function creaPrenotazione(
   // messa a mano, non solo quelle ancora in attesa.
   const gia = (await db`
     select id from prenotazioni
-    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora}
+    where trainer_id = ${trainerId} and settimana = ${settimana}
+      and giorno = ${giorno} and ora = ${ora}
       and utente_id = ${uid} and stato = 'attesa'
   `) as { id: string }[];
   if (gia.length) return "Hai già una richiesta in attesa per questo orario.";
@@ -632,7 +703,7 @@ export async function creaPrenotazione(
     const dentro = (await db`
       select 1 as c from sessioni s
       join sessione_clienti sc on sc.sessione_id = s.id
-      where sc.cliente_id = ${clienteId}
+      where sc.cliente_id = ${clienteId} and s.trainer_id = ${trainerId}
         and s.settimana = ${settimana} and s.giorno = ${giorno} and s.ora = ${ora}
       limit 1
     `) as unknown[];
@@ -643,11 +714,13 @@ export async function creaPrenotazione(
   const iscritti = (await db`
     select count(sc.cliente_id)::int as n
     from sessioni s left join sessione_clienti sc on sc.sessione_id = s.id
-    where s.settimana = ${settimana} and s.giorno = ${giorno} and s.ora = ${ora}
+    where s.trainer_id = ${trainerId} and s.settimana = ${settimana}
+      and s.giorno = ${giorno} and s.ora = ${ora}
   `) as { n: number }[];
   const attesa = (await db`
     select count(*)::int as n from prenotazioni
-    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and stato = 'attesa'
+    where trainer_id = ${trainerId} and settimana = ${settimana}
+      and giorno = ${giorno} and ora = ${ora} and stato = 'attesa'
   `) as { n: number }[];
   if ((iscritti[0]?.n ?? 0) + (attesa[0]?.n ?? 0) >= posti) {
     return "Qualcuno ha appena preso l'ultimo posto: scegli un altro orario.";
@@ -656,21 +729,22 @@ export async function creaPrenotazione(
   // Interruttore in Agenda > Gestisci orari: o la richiesta aspetta il
   // trainer, o entra dritta in agenda. In entrambi i casi resta registrata,
   // cosi' il trainer vede sempre da dove arriva una persona.
-  const impostazioni = (await db`select auto_conferma from config where id = 1`) as {
-    auto_conferma: boolean;
-  }[];
+  const impostazioni = (await db`
+    select auto_conferma from config where trainer_id = ${trainerId}
+  `) as { auto_conferma: boolean }[];
   const automatica = impostazioni[0]?.auto_conferma === true;
 
   await db`
-    insert into prenotazioni (id, settimana, data, giorno, ora, durata, nome, telefono, note, utente_id, stato)
-    values (${id()}, ${settimana}, ${iso(addGiorni(lunedi, giorno))}, ${giorno}, ${ora},
-            ${durata}, ${nome}, ${telefono}, ${note}, ${uid},
+    insert into prenotazioni (id, trainer_id, settimana, data, giorno, ora, durata,
+                              nome, telefono, note, utente_id, stato)
+    values (${id()}, ${trainerId}, ${settimana}, ${iso(addGiorni(lunedi, giorno))},
+            ${giorno}, ${ora}, ${durata}, ${nome}, ${telefono}, ${note}, ${uid},
             ${automatica ? "accettata" : "attesa"})
   `;
 
   if (automatica) {
     await confermaInAgenda({
-      settimana, giorno, ora, durata, nome, telefono, note, utenteId: uid,
+      trainerId, settimana, giorno, ora, durata, nome, telefono, note, utenteId: uid,
     });
   }
 
@@ -680,15 +754,20 @@ export async function creaPrenotazione(
 
 /** Il trainer accetta: la persona entra fra i clienti e nell'allenamento. */
 export async function accettaPrenotazione(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const pid = testo(form.get("id"), 40);
   if (!pid) return;
 
   const db = sql();
-  const righe = (await db`select * from prenotazioni where id = ${pid} and stato = 'attesa'`) as Record<string, unknown>[];
+  const righe = (await db`
+    select * from prenotazioni
+    where id = ${pid} and trainer_id = ${trainerId} and stato = 'attesa'
+  `) as Record<string, unknown>[];
   if (!righe.length) return;
   const p = righe[0];
 
   await confermaInAgenda({
+    trainerId,
     settimana: String(p.settimana),
     giorno: Number(p.giorno),
     ora: String(p.ora).slice(0, 5),
@@ -704,9 +783,13 @@ export async function accettaPrenotazione(form: FormData) {
 }
 
 export async function rifiutaPrenotazione(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const pid = testo(form.get("id"), 40);
   if (!pid) return;
-  await sql()`update prenotazioni set stato = 'rifiutata' where id = ${pid}`;
+  await sql()`
+    update prenotazioni set stato = 'rifiutata'
+    where id = ${pid} and trainer_id = ${trainerId}
+  `;
   revalidatePath("/", "layout");
 }
 
@@ -721,6 +804,11 @@ export async function utenteCorrente() {
 export async function registrati(_stato: string | null, form: FormData): Promise<string> {
   if (testo(form.get("azienda"), 100)) return "ok"; // campo esca per i bot
 
+  // Un account nasce sempre dentro il link pubblico di un trainer: e' quello
+  // che decide di chi si diventa cliente.
+  const trainer = await leggiTrainerDaSlug(testo(form.get("trainer"), 40));
+  if (!trainer) return "Link non valido: chiedi al tuo trainer quello giusto.";
+
   const nome = testo(form.get("nome"), 60);
   const cognome = testo(form.get("cognome"), 60);
   const email = emailNormalizzata(String(form.get("email") ?? ""));
@@ -733,28 +821,35 @@ export async function registrati(_stato: string | null, form: FormData): Promise
   if (password.length < 8) return "La password deve avere almeno 8 caratteri.";
 
   const db = sql();
-  const gia = (await db`select id from utenti where email = ${email}`) as { id: string }[];
+  const gia = (await db`
+    select id from utenti where trainer_id = ${trainer.id} and lower(email) = ${email}
+  `) as { id: string }[];
   if (gia.length) return "Esiste già un account con questa email: accedi invece di registrarti.";
 
   const uid = id();
   await db`
-    insert into utenti (id, nome, cognome, email, telefono, impronta)
-    values (${uid}, ${nome}, ${cognome}, ${email}, ${telefono}, ${await improntaPassword(password)})
+    insert into utenti (id, trainer_id, nome, cognome, email, telefono, impronta)
+    values (${uid}, ${trainer.id}, ${nome}, ${cognome}, ${email}, ${telefono},
+            ${await improntaPassword(password)})
   `;
 
   const store = await cookies();
   store.set(COOKIE_UTENTE, await tokenUtente(uid), COOKIE_UTENTE_OPTS);
-  revalidatePath("/prenota");
+  revalidatePath("/prenota", "layout");
   return "ok";
 }
 
 export async function accedi(_stato: string | null, form: FormData): Promise<string> {
+  const trainer = await leggiTrainerDaSlug(testo(form.get("trainer"), 40));
+  if (!trainer) return "Link non valido: chiedi al tuo trainer quello giusto.";
+
   const email = emailNormalizzata(String(form.get("email") ?? ""));
   const password = String(form.get("password") ?? "");
   if (!email || !password) return "Inserisci email e password.";
 
   const righe = (await sql()`
-    select id, impronta from utenti where email = ${email}
+    select id, impronta from utenti
+    where trainer_id = ${trainer.id} and lower(email) = ${email}
   `) as { id: string; impronta: string }[];
 
   // Stesso messaggio in entrambi i casi: non si rivela quali email esistono.
@@ -764,22 +859,24 @@ export async function accedi(_stato: string | null, form: FormData): Promise<str
 
   const store = await cookies();
   store.set(COOKIE_UTENTE, await tokenUtente(righe[0].id), COOKIE_UTENTE_OPTS);
-  revalidatePath("/prenota");
+  revalidatePath("/prenota", "layout");
   return "ok";
 }
 
-export async function esciUtente() {
+export async function esciUtente(form: FormData) {
   const store = await cookies();
   store.delete(COOKIE_UTENTE);
-  redirect("/prenota");
+  const slug = testo(form?.get("trainer") ?? null, 40);
+  redirect(slug ? `/prenota/${slug}` : "/prenota");
 }
 
 /** L'interruttore del link pubblico, senza toccare il resto delle impostazioni. */
 export async function salvaAutoConferma(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const acceso = String(form.get("valore")) === "on";
   await sql()`
-    insert into config (id, auto_conferma) values (1, ${acceso})
-    on conflict (id) do update set auto_conferma = excluded.auto_conferma
+    insert into config (trainer_id, auto_conferma) values (${trainerId}, ${acceso})
+    on conflict (trainer_id) do update set auto_conferma = excluded.auto_conferma
   `;
   revalidatePath("/", "layout");
 }
@@ -788,6 +885,7 @@ export async function salvaAutoConferma(form: FormData) {
 
 /** Toglie una fascia ricorrente, ma solo nella settimana indicata. */
 export async function chiudiSoloQui(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const settimana = testo(form.get("settimana"), 10);
   const giorno = Number(form.get("giorno") ?? -1);
   const ora = String(form.get("ora") ?? "");
@@ -797,14 +895,15 @@ export async function chiudiSoloQui(form: FormData) {
   // Se era una fascia aperta solo qui, la si elimina invece di chiuderla.
   const straordinarie = (await db`
     select id from eccezioni
-    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and tipo = 'aperta'
+    where trainer_id = ${trainerId} and settimana = ${settimana}
+      and giorno = ${giorno} and ora = ${ora} and tipo = 'aperta'
   `) as { id: string }[];
   if (straordinarie.length) {
     await db`delete from eccezioni where id = ${straordinarie[0].id}`;
   } else {
     await db`
-      insert into eccezioni (id, settimana, giorno, ora, tipo)
-      values (${id()}, ${settimana}, ${giorno}, ${ora}, 'chiusa')
+      insert into eccezioni (id, trainer_id, settimana, giorno, ora, tipo)
+      values (${id()}, ${trainerId}, ${settimana}, ${giorno}, ${ora}, 'chiusa')
     `;
   }
   revalidatePath("/", "layout");
@@ -812,19 +911,22 @@ export async function chiudiSoloQui(form: FormData) {
 
 /** Rimette una fascia della settimana tipo che era stata chiusa qui. */
 export async function riapriSoloQui(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const settimana = testo(form.get("settimana"), 10);
   const giorno = Number(form.get("giorno") ?? -1);
   const ora = String(form.get("ora") ?? "");
   if (!settimana || giorno < 0 || giorno > 6) return;
   await sql()`
     delete from eccezioni
-    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and tipo = 'chiusa'
+    where trainer_id = ${trainerId} and settimana = ${settimana}
+      and giorno = ${giorno} and ora = ${ora} and tipo = 'chiusa'
   `;
   revalidatePath("/", "layout");
 }
 
 /** Apre fasce in piu' valide solo in questa settimana. */
 export async function apriSoloQui(form: FormData): Promise<string> {
+  const { trainerId } = await sessioneCorrente();
   const settimana = testo(form.get("settimana"), 10);
   const lunedi = lunediDaChiave(settimana);
   if (!lunedi) return "Settimana non valida.";
@@ -851,13 +953,13 @@ export async function apriSoloQui(form: FormData): Promise<string> {
   if (quante * giorni.length > 120) return "Troppe fasce in una volta: restringi l'intervallo.";
 
   const db = sql();
-  const ricorrenti = (await db`select giorno, ora from disponibilita`) as {
-    giorno: number;
-    ora: string;
-  }[];
+  const ricorrenti = (await db`
+    select giorno, ora from disponibilita where trainer_id = ${trainerId}
+  `) as { giorno: number; ora: string }[];
   const gia = new Set(ricorrenti.map((e) => `${e.giorno}|${String(e.ora).slice(0, 5)}`));
   const straordinarie = (await db`
-    select giorno, ora from eccezioni where settimana = ${settimana} and tipo = 'aperta'
+    select giorno, ora from eccezioni
+    where trainer_id = ${trainerId} and settimana = ${settimana} and tipo = 'aperta'
   `) as { giorno: number; ora: string }[];
   for (const e of straordinarie) gia.add(`${e.giorno}|${String(e.ora).slice(0, 5)}`);
 
@@ -868,14 +970,16 @@ export async function apriSoloQui(form: FormData): Promise<string> {
       if (gia.has(`${giorno}|${ora}`)) continue;
       gia.add(`${giorno}|${ora}`);
       await db`
-        insert into eccezioni (id, settimana, giorno, ora, tipo, durata, posti)
-        values (${id()}, ${settimana}, ${giorno}, ${ora}, 'aperta', ${durata}, ${posti})
+        insert into eccezioni (id, trainer_id, settimana, giorno, ora, tipo, durata, posti)
+        values (${id()}, ${trainerId}, ${settimana}, ${giorno}, ${ora}, 'aperta',
+                ${durata}, ${posti})
       `;
       aggiunte++;
       // Una fascia aperta a mano annulla un'eventuale chiusura sulla stessa ora.
       await db`
         delete from eccezioni
-        where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and tipo = 'chiusa'
+        where trainer_id = ${trainerId} and settimana = ${settimana}
+          and giorno = ${giorno} and ora = ${ora} and tipo = 'chiusa'
       `;
     }
   }
@@ -904,17 +1008,24 @@ export async function disdiciAllenamento(
   if (!riferimento) return "Allenamento non trovato.";
 
   const db = sql();
-  const conf = (await db`select ore_disdetta from config where id = 1`) as {
-    ore_disdetta: number;
-  }[];
-  const ore = Number(conf[0]?.ore_disdetta ?? 12);
-  if (ore <= 0) return "Le disdette online sono disattivate: scrivi al tuo trainer.";
-
   const suoi = (await db`
-    select nome, cognome, telefono, cliente_id from utenti where id = ${uid}
-  `) as { nome: string; cognome: string; telefono: string; cliente_id: string | null }[];
+    select nome, cognome, telefono, cliente_id, trainer_id from utenti where id = ${uid}
+  `) as {
+    nome: string;
+    cognome: string;
+    telefono: string;
+    cliente_id: string | null;
+    trainer_id: string;
+  }[];
   if (!suoi.length) return "Accedi per disdire.";
   const io = suoi[0];
+
+  // Il preavviso lo decide il trainer con cui ci si allena, non un altro.
+  const conf = (await db`
+    select ore_disdetta from config where trainer_id = ${io.trainer_id}
+  `) as { ore_disdetta: number }[];
+  const ore = Number(conf[0]?.ore_disdetta ?? 12);
+  if (ore <= 0) return "Le disdette online sono disattivate: scrivi al tuo trainer.";
 
   /** Quanto manca all'allenamento, in ore. */
   const mancanoOre = (data: string, ora: string) => {
@@ -942,6 +1053,7 @@ export async function disdiciAllenamento(
     from sessioni s
     join sessione_clienti sc on sc.sessione_id = s.id
     where s.id = ${riferimento} and sc.cliente_id = ${io.cliente_id}
+      and s.trainer_id = ${io.trainer_id}
   `) as Record<string, unknown>[];
   if (!sedute.length) return "Questo allenamento non risulta tuo.";
   const s = sedute[0];
@@ -980,11 +1092,11 @@ export async function disdiciAllenamento(
     await db`update prenotazioni set stato = 'annullata' where id = ${esistente[0].id}`;
   } else {
     await db`
-      insert into prenotazioni (id, settimana, data, giorno, ora, durata, nome, telefono,
-                                note, utente_id, stato)
-      values (${id()}, ${String(s.settimana)}, ${data}, ${Number(s.giorno)}, ${ora},
-              ${Number(s.durata)}, ${`${io.nome} ${io.cognome}`.trim()}, ${io.telefono},
-              '', ${uid}, 'annullata')
+      insert into prenotazioni (id, trainer_id, settimana, data, giorno, ora, durata,
+                                nome, telefono, note, utente_id, stato)
+      values (${id()}, ${io.trainer_id}, ${String(s.settimana)}, ${data}, ${Number(s.giorno)},
+              ${ora}, ${Number(s.durata)}, ${`${io.nome} ${io.cognome}`.trim()},
+              ${io.telefono}, '', ${uid}, 'annullata')
     `;
   }
 
@@ -998,6 +1110,7 @@ export async function registraPagamento(
   _stato: string | null,
   form: FormData
 ): Promise<string> {
+  const { trainerId } = await sessioneCorrente();
   const cid = testo(form.get("cliente"), 40);
   const importo = inCentesimi(String(form.get("importo") ?? ""));
   if (!cid) return "Cliente non trovato.";
@@ -1006,41 +1119,159 @@ export async function registraPagamento(
   const giorno = String(form.get("data") ?? "");
   const data = /^\d{4}-\d{2}-\d{2}$/.test(giorno) ? giorno : iso(new Date());
 
+  // Si paga solo a un proprio cliente: l'id arriva dal modulo, quindi non
+  // basta fidarsi.
+  const suo = (await sql()`
+    select id from clienti where id = ${cid} and trainer_id = ${trainerId}
+  `) as { id: string }[];
+  if (!suo.length) return "Cliente non trovato.";
+
   await sql()`
-    insert into pagamenti (id, cliente_id, importo, data, nota)
-    values (${id()}, ${cid}, ${importo}, ${data}, ${testo(form.get("nota"), 120)})
+    insert into pagamenti (id, trainer_id, cliente_id, importo, data, nota)
+    values (${id()}, ${trainerId}, ${cid}, ${importo}, ${data}, ${testo(form.get("nota"), 120)})
   `;
   revalidatePath("/", "layout");
   return "ok";
 }
 
 export async function eliminaPagamento(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const pid = testo(form.get("id"), 40);
   if (!pid) return;
-  await sql()`delete from pagamenti where id = ${pid}`;
+  await sql()`delete from pagamenti where id = ${pid} and trainer_id = ${trainerId}`;
   revalidatePath("/", "layout");
 }
 
 /** Spunta o toglie la spunta "pagata" su un singolo allenamento. */
 export async function segnaPagata(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const sessione = testo(form.get("sessione"), 40);
   const cliente = testo(form.get("cliente"), 40);
   const pagata = String(form.get("pagata")) === "si";
   if (!sessione || !cliente) return;
 
   await sql()`
-    update sessione_clienti set pagata = ${pagata}
-    where sessione_id = ${sessione} and cliente_id = ${cliente}
+    update sessione_clienti sc set pagata = ${pagata}
+    from sessioni s
+    where s.id = sc.sessione_id and s.trainer_id = ${trainerId}
+      and sc.sessione_id = ${sessione} and sc.cliente_id = ${cliente}
   `;
   revalidatePath("/", "layout");
 }
 
 /** Spunta in un colpo tutti gli allenamenti non ancora pagati di una persona. */
 export async function segnaTuttePagate(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
   const cliente = testo(form.get("cliente"), 40);
   if (!cliente) return;
   await sql()`
-    update sessione_clienti set pagata = true where cliente_id = ${cliente} and not pagata
+    update sessione_clienti sc set pagata = true
+    from sessioni s
+    where s.id = sc.sessione_id and s.trainer_id = ${trainerId}
+      and sc.cliente_id = ${cliente} and not sc.pagata
   `;
   revalidatePath("/", "layout");
+}
+
+/* ---------------- trainer (solo per l'amministratore) ---------------- */
+
+function slugDa(nome: string) {
+  return (
+    nome
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "trainer"
+  );
+}
+
+/** Solo chi e' amministratore puo' toccare gli account dei trainer. */
+async function soloAmministratore() {
+  const s = await sessioneCorrente();
+  if (!s.amministratore) throw new Error("Non autorizzato.");
+  return s;
+}
+
+export async function creaTrainer(_stato: string | null, form: FormData): Promise<string> {
+  await soloAmministratore();
+
+  const nome = testo(form.get("nome"), 60);
+  const email = emailNormalizzata(String(form.get("email") ?? ""));
+  const password = String(form.get("password") ?? "");
+  const amministratore = form.get("amministratore") === "on";
+
+  if (nome.length < 2) return "Scrivi il nome del trainer.";
+  if (!emailValida(email)) return "Controlla l'indirizzo email.";
+  if (password.length < 8) return "La password deve avere almeno 8 caratteri.";
+
+  const db = sql();
+  const gia = (await db`select id from trainer where email = ${email}`) as { id: string }[];
+  if (gia.length) return "Esiste già un trainer con questa email.";
+
+  // Il pezzo di indirizzo del link pubblico dev'essere unico.
+  const base = slugDa(nome);
+  let slug = base;
+  for (let i = 2; i < 50; i++) {
+    const preso = (await db`select id from trainer where slug = ${slug}`) as { id: string }[];
+    if (!preso.length) break;
+    slug = `${base}-${i}`;
+  }
+
+  const tid = id();
+  await db`
+    insert into trainer (id, nome, email, impronta, slug, amministratore)
+    values (${tid}, ${nome}, ${email}, ${await improntaPassword(password)}, ${slug},
+            ${amministratore})
+  `;
+  // Ogni trainer parte con la sua configurazione.
+  await db`insert into config (trainer_id, nome_pt) values (${tid}, ${nome})`;
+
+  revalidatePath("/", "layout");
+  return "ok";
+}
+
+export async function aggiornaTrainer(
+  _stato: string | null,
+  form: FormData
+): Promise<string> {
+  const io = await soloAmministratore();
+  const tid = testo(form.get("id"), 40);
+  if (!tid) return "Trainer non trovato.";
+
+  const nome = testo(form.get("nome"), 60);
+  const email = emailNormalizzata(String(form.get("email") ?? ""));
+  const password = String(form.get("password") ?? "");
+  const attivo = form.get("attivo") === "on";
+  const amministratore = form.get("amministratore") === "on";
+
+  if (nome.length < 2) return "Scrivi il nome del trainer.";
+  if (!emailValida(email)) return "Controlla l'indirizzo email.";
+  if (password && password.length < 8) return "La password deve avere almeno 8 caratteri.";
+
+  // Nessuno puo' togliersi da solo i diritti o disattivarsi: resterebbe un
+  // gestionale senza nessuno che possa amministrarlo.
+  const seStesso = tid === io.trainerId;
+  if (seStesso && (!attivo || !amministratore)) {
+    return "Non puoi togliere a te stesso i diritti di amministratore né disattivarti.";
+  }
+
+  const db = sql();
+  const altri = (await db`
+    select id from trainer where email = ${email} and id <> ${tid}
+  `) as { id: string }[];
+  if (altri.length) return "Questa email è già usata da un altro trainer.";
+
+  await db`
+    update trainer set nome = ${nome}, email = ${email}, attivo = ${attivo},
+                       amministratore = ${amministratore}
+    where id = ${tid}
+  `;
+  if (password) {
+    await db`update trainer set impronta = ${await improntaPassword(password)} where id = ${tid}`;
+  }
+
+  revalidatePath("/", "layout");
+  return "ok";
 }

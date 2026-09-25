@@ -48,6 +48,7 @@ export default function AgendaClient({
   iscritti,
   senzaScheda,
   eccezioni,
+  slug,
 }: {
   lunediIso: string;
   settimana: string;
@@ -60,6 +61,8 @@ export default function AgendaClient({
   /** Registrati dal link che non hanno ancora una scheda in rubrica. */
   senzaScheda: Utente[];
   eccezioni: Eccezione[];
+  /** Il pezzo di indirizzo del trainer, per il link pubblico. */
+  slug: string;
 }) {
   const lunedi = useMemo(() => new Date(`${lunediIso}T00:00:00`), [lunediIso]);
   const [bozza, setBozza] = useState<Bozza | null>(null);
@@ -365,6 +368,7 @@ export default function AgendaClient({
             autoConferma={config.autoConferma}
             iscritti={iscritti}
             eccezioni={eccezioni}
+            slug={slug}
             dentroFinestra
           />
         </Modal>

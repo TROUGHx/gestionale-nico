@@ -73,7 +73,7 @@ export async function passwordCombacia(password: string, impronta: string) {
   return diff === 0;
 }
 
-/** Password leggibile che il trainer passa a voce o su WhatsApp. */
+/** Password leggibile, se serve suggerirne una. */
 export function passwordProvvisoria() {
   const alfabeto = "abcdefghijkmnopqrstuvwxyz23456789";
   const scelte = crypto.getRandomValues(new Uint8Array(10));

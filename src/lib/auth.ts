@@ -14,34 +14,31 @@ function segreto() {
   return new TextEncoder().encode(s);
 }
 
-/** Confronto a tempo costante, per non far trapelare la password carattere per carattere. */
-export function passwordCorretta(inserita: string) {
-  const attesa = env("APP_PASSWORD");
-  if (!attesa) return false;
-  const a = new TextEncoder().encode(inserita);
-  const b = new TextEncoder().encode(attesa);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
-  }
-  return diff === 0;
-}
+/**
+ * Chi sta usando il gestionale. Il cookie porta l'id del trainer: ogni
+ * lettura e ogni scrittura passano di qui, cosi' nessuno vede i dati di un
+ * collega.
+ */
+export type Sessione = { trainerId: string; amministratore: boolean };
 
-export async function creaToken() {
-  return new SignJWT({ ruolo: "pt" })
+export async function creaToken(s: Sessione) {
+  return new SignJWT({ tid: s.trainerId, admin: s.amministratore })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${DURATA_GIORNI}d`)
     .sign(segreto());
 }
 
-export async function tokenValido(token: string | undefined) {
-  if (!token) return false;
+/** La sessione contenuta nel cookie, oppure null se non vale. */
+export async function sessioneDalToken(token: string | undefined): Promise<Sessione | null> {
+  if (!token) return null;
   try {
-    await jwtVerify(token, segreto());
-    return true;
+    const { payload } = await jwtVerify(token, segreto());
+    const tid = payload.tid;
+    if (typeof tid !== "string" || !tid) return null;
+    return { trainerId: tid, amministratore: payload.admin === true };
   } catch {
-    return false;
+    return null;
   }
 }
 

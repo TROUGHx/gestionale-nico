@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "db:init": "node scripts/init-db.mjs"
+    "db:init": "node scripts/init-db.mjs",
+    "db:trainer": "node scripts/migra-trainer.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

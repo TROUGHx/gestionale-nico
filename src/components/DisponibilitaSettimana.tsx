@@ -111,7 +111,7 @@ export default function DisponibilitaSettimana({
         }}
       >
         <div className="field">
-          <label>Giorni</label>
+          <label>Giorni da aprire</label>
           <div className="chips">
             {DAYS_S.map((d, g) => (
               <button
@@ -128,6 +128,11 @@ export default function DisponibilitaSettimana({
           {giorni.map((g) => (
             <input key={g} type="hidden" name="giorni" value={g} />
           ))}
+          <span className="hint" aria-live="polite">
+            {giorni.length
+              ? `Stai aprendo: ${giorni.map((g) => DAYS[g]).join(", ")}`
+              : "Tocca i giorni su cui vuoi aprire gli orari."}
+          </span>
         </div>
 
         <div className="row">

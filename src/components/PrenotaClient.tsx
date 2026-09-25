@@ -4,7 +4,8 @@ import { useActionState, useMemo, useState } from "react";
 import Modal from "./Modal";
 import { creaPrenotazione, esciUtente } from "@/actions";
 import { DAYS, addGiorni, ddmm, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
-import type { Disponibilita, Prenotazione, Utente } from "@/lib/db";
+import type { Disponibilita, Eccezione, Prenotazione, Utente } from "@/lib/db";
+import { fasceDellaSettimana } from "@/lib/fasce";
 
 type Scelta = { settimana: string; giorno: number; ora: string; durata: number };
 
@@ -13,6 +14,7 @@ export default function PrenotaClient({
   lunediIso,
   settimane,
   fasce,
+  eccezioni,
   occupazione,
   inAttesa,
   utente,
@@ -24,6 +26,7 @@ export default function PrenotaClient({
   lunediIso: string;
   settimane: string[];
   fasce: Disponibilita[];
+  eccezioni: Eccezione[];
   occupazione: Record<string, number>;
   inAttesa: Record<string, number>;
   utente: Utente;
@@ -41,6 +44,13 @@ export default function PrenotaClient({
     [settimana, lunediIso]
   );
   const adesso = Date.now();
+
+  // Le fasce valide in questa settimana: la settimana tipo, meno le chiusure
+  // e piu' le aperture straordinarie decise dal trainer.
+  const disponibili = useMemo(
+    () => fasceDellaSettimana(fasce, eccezioni, settimana),
+    [fasce, eccezioni, settimana]
+  );
 
   function postiLiberi(giorno: number, ora: string, posti: number) {
     const k = `${settimana}|${giorno}|${ora}`;
@@ -125,7 +135,7 @@ export default function PrenotaClient({
         </p>
 
         {DAYS.map((nome, g) => {
-          const delGiorno = fasce
+          const delGiorno = disponibili
             .filter((f) => f.giorno === g)
             .sort((a, b) => minuti(a.ora) - minuti(b.ora));
           if (!delGiorno.length) return null;

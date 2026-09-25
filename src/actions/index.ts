@@ -685,3 +685,103 @@ export async function salvaAutoConferma(form: FormData) {
   `;
   revalidatePath("/", "layout");
 }
+
+/* ---------------- eccezioni su una singola settimana ---------------- */
+
+/** Toglie una fascia ricorrente, ma solo nella settimana indicata. */
+export async function chiudiSoloQui(form: FormData) {
+  const settimana = testo(form.get("settimana"), 10);
+  const giorno = Number(form.get("giorno") ?? -1);
+  const ora = String(form.get("ora") ?? "");
+  if (!lunediDaChiave(settimana) || giorno < 0 || giorno > 6 || !/^\d{2}:\d{2}$/.test(ora)) return;
+
+  const db = sql();
+  // Se era una fascia aperta solo qui, la si elimina invece di chiuderla.
+  const straordinarie = (await db`
+    select id from eccezioni
+    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and tipo = 'aperta'
+  `) as { id: string }[];
+  if (straordinarie.length) {
+    await db`delete from eccezioni where id = ${straordinarie[0].id}`;
+  } else {
+    await db`
+      insert into eccezioni (id, settimana, giorno, ora, tipo)
+      values (${id()}, ${settimana}, ${giorno}, ${ora}, 'chiusa')
+    `;
+  }
+  revalidatePath("/", "layout");
+}
+
+/** Rimette una fascia della settimana tipo che era stata chiusa qui. */
+export async function riapriSoloQui(form: FormData) {
+  const settimana = testo(form.get("settimana"), 10);
+  const giorno = Number(form.get("giorno") ?? -1);
+  const ora = String(form.get("ora") ?? "");
+  if (!settimana || giorno < 0 || giorno > 6) return;
+  await sql()`
+    delete from eccezioni
+    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and tipo = 'chiusa'
+  `;
+  revalidatePath("/", "layout");
+}
+
+/** Apre fasce in piu' valide solo in questa settimana. */
+export async function apriSoloQui(form: FormData): Promise<string> {
+  const settimana = testo(form.get("settimana"), 10);
+  const lunedi = lunediDaChiave(settimana);
+  if (!lunedi) return "Settimana non valida.";
+
+  const giorni = form
+    .getAll("giorni")
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+  if (!giorni.length) return "Scegli almeno un giorno.";
+
+  const dalle = String(form.get("dalle") ?? "");
+  const alle = String(form.get("alle") ?? "");
+  if (!/^\d{2}:\d{2}$/.test(dalle) || !/^\d{2}:\d{2}$/.test(alle)) {
+    return "Controlla gli orari di inizio e fine.";
+  }
+
+  const durata = Math.min(240, Math.max(15, Number(form.get("durata") ?? 60)));
+  const posti = Math.min(40, Math.max(1, Number(form.get("posti") ?? 5)));
+  const inizio = minuti(dalle);
+  const fine = minuti(alle);
+  if (fine - inizio < durata) return "L'intervallo è più corto di una singola fascia.";
+
+  const quante = Math.floor((fine - inizio) / durata);
+  if (quante * giorni.length > 120) return "Troppe fasce in una volta: restringi l'intervallo.";
+
+  const db = sql();
+  const ricorrenti = (await db`select giorno, ora from disponibilita`) as {
+    giorno: number;
+    ora: string;
+  }[];
+  const gia = new Set(ricorrenti.map((e) => `${e.giorno}|${String(e.ora).slice(0, 5)}`));
+  const straordinarie = (await db`
+    select giorno, ora from eccezioni where settimana = ${settimana} and tipo = 'aperta'
+  `) as { giorno: number; ora: string }[];
+  for (const e of straordinarie) gia.add(`${e.giorno}|${String(e.ora).slice(0, 5)}`);
+
+  let aggiunte = 0;
+  for (const giorno of giorni) {
+    for (let k = 0; k < quante; k++) {
+      const ora = orario(inizio + k * durata);
+      if (gia.has(`${giorno}|${ora}`)) continue;
+      gia.add(`${giorno}|${ora}`);
+      await db`
+        insert into eccezioni (id, settimana, giorno, ora, tipo, durata, posti)
+        values (${id()}, ${settimana}, ${giorno}, ${ora}, 'aperta', ${durata}, ${posti})
+      `;
+      aggiunte++;
+      // Una fascia aperta a mano annulla un'eventuale chiusura sulla stessa ora.
+      await db`
+        delete from eccezioni
+        where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and tipo = 'chiusa'
+      `;
+    }
+  }
+
+  revalidatePath("/", "layout");
+  return aggiunte ? "ok" : "Quelle fasce erano già aperte in questa settimana.";
+}

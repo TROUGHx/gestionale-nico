@@ -130,3 +130,17 @@ alter table prenotazioni add column if not exists utente_id text references uten
 -- Interruttore del link pubblico: se acceso, le prenotazioni entrano in agenda
 -- da sole senza passare da Richieste.
 alter table config add column if not exists auto_conferma boolean not null default false;
+
+-- Scostamenti dalla settimana tipo, validi per una settimana sola:
+-- 'chiusa' toglie una fascia ricorrente, 'aperta' ne aggiunge una in piu'.
+create table if not exists eccezioni (
+  id        text primary key,
+  settimana text not null,
+  giorno    int  not null,
+  ora       text not null,
+  tipo      text not null,
+  durata    int  not null default 60,
+  posti     int  not null default 5
+);
+
+create index if not exists eccezioni_settimana_idx on eccezioni (settimana);

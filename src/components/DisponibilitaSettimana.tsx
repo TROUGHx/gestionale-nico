@@ -2,9 +2,22 @@
 
 import { useState } from "react";
 import Modal from "./Modal";
-import { apriFasce, eliminaDisponibilita, salvaAutoConferma, svuotaGiorno } from "@/actions";
-import { DAYS, DAYS_S, minuti, orario } from "@/lib/date";
-import type { Disponibilita, Iscritto } from "@/lib/db";
+import {
+  apriFasce,
+  apriSoloQui,
+  chiudiSoloQui,
+  eliminaDisponibilita,
+  riapriSoloQui,
+  salvaAutoConferma,
+  svuotaGiorno,
+} from "@/actions";
+import { DAYS, DAYS_S, addGiorni, chiaveSettimana, ddmm, lunediDaChiave, lunediDi, minuti, orario } from "@/lib/date";
+import type { Disponibilita, Eccezione, Iscritto } from "@/lib/db";
+import { fasceDellaSettimana } from "@/lib/fasce";
+
+/** Una fascia come appare nella griglia: quelle aperte solo in una settimana
+ *  portano il segno `straordinaria`. */
+type FasciaMostrata = Disponibilita & { straordinaria?: boolean };
 
 /** Cosa si sta per chiudere, quando c'e' gente prenotata da avvisare. */
 type DaChiudere =
@@ -29,11 +42,13 @@ export default function DisponibilitaSettimana({
   fasce,
   autoConferma,
   iscritti,
+  eccezioni,
   dentroFinestra = false,
 }: {
   fasce: Disponibilita[];
   autoConferma: boolean;
   iscritti: Record<string, Iscritto[]>;
+  eccezioni: Eccezione[];
   /** Dentro una finestra il riquadro esterno e il titolo sono gia' li'. */
   dentroFinestra?: boolean;
 }) {
@@ -42,17 +57,37 @@ export default function DisponibilitaSettimana({
   const [copiato, setCopiato] = useState(false);
   const [daChiudere, setDaChiudere] = useState<DaChiudere | null>(null);
 
-  const prenotatiSu = (f: Disponibilita) => iscritti[`${f.giorno}|${f.ora}`] ?? [];
+  // "" = la settimana tipo, quella ricorrente. Altrimenti la chiave di una
+  // settimana precisa, dove si lavora solo sugli scostamenti.
+  const [settimana, setSettimana] = useState("");
+  const tipo = settimana === "";
+
+  const lunediBase = lunediDi(new Date());
+  const settimaneVicine = [0, 1, 2, 3].map((i) => {
+    const l = addGiorni(lunediBase, i * 7);
+    return { chiave: chiaveSettimana(l), lunedi: l, indice: i };
+  });
+  const lunediScelto = tipo ? null : (lunediDaChiave(settimana) ?? lunediBase);
+
+  // Quello che si sta guardando: la settimana tipo, o quella con gli scostamenti.
+  const visibili: FasciaMostrata[] = tipo
+    ? fasce
+    : fasceDellaSettimana(fasce, eccezioni, settimana);
+  const chiuseQui = tipo
+    ? []
+    : eccezioni.filter((e) => e.settimana === settimana && e.tipo === "chiusa");
+
+  const prenotatiSu = (f: FasciaMostrata) => iscritti[`${f.giorno}|${f.ora}`] ?? [];
   const prenotatiNelGiorno = (g: number) =>
     fasce.filter((f) => f.giorno === g).flatMap(prenotatiSu);
 
   const link = typeof window === "undefined" ? "" : `${window.location.origin}/prenota`;
   const ore = oreDelGiorno();
 
-  const perGiorno = DAYS.map((_, g) =>
-    fasce.filter((f) => f.giorno === g).sort((a, b) => minuti(a.ora) - minuti(b.ora))
+  const perGiorno: FasciaMostrata[][] = DAYS.map((_, g) =>
+    visibili.filter((f) => f.giorno === g).sort((a, b) => minuti(a.ora) - minuti(b.ora))
   );
-  const postiTotali = fasce.reduce((n, f) => n + f.posti, 0);
+  const postiTotali = visibili.reduce((n, f) => n + f.posti, 0);
 
   function alterna(g: number) {
     setGiorni((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g].sort()));
@@ -123,14 +158,66 @@ export default function DisponibilitaSettimana({
         </div>
       </form>
 
+      {/* ---- quale settimana si sta modificando ---- */}
+      <div className="scelta-settimana">
+        <span className="sezione" style={{ margin: 0 }}>
+          Stai modificando
+        </span>
+        <div className="chips">
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={tipo}
+            onClick={() => {
+              setSettimana("");
+              setEsito(null);
+            }}
+          >
+            Settimana tipo
+          </button>
+          {settimaneVicine.map((s) => (
+            <button
+              key={s.chiave}
+              type="button"
+              className="chip"
+              aria-pressed={settimana === s.chiave}
+              onClick={() => {
+                setSettimana(s.chiave);
+                setEsito(null);
+              }}
+            >
+              {s.indice === 0 ? "Questa" : `+${s.indice}`} · {ddmm(s.lunedi)}
+            </button>
+          ))}
+        </div>
+        <p className="hint" style={{ margin: 0 }}>
+          {tipo ? (
+            <>
+              Gli orari della <strong>settimana tipo</strong> valgono{" "}
+              <strong>ogni settimana</strong>, da qui in avanti. Per cambiare solo una
+              settimana — ferie, un festivo, un extra — scegli quella settimana qui sopra.
+            </>
+          ) : (
+            <>
+              Stai lavorando solo sulla settimana{" "}
+              <strong>
+                {ddmm(lunediScelto!)}–{ddmm(addGiorni(lunediScelto!, 6))}
+              </strong>
+              . Quello che cambi qui non tocca le altre settimane.
+            </>
+          )}
+        </p>
+      </div>
+
       {/* ---- apertura di un intervallo ---- */}
       <form
         className="apri"
         action={async (fd) => {
-          const r = await apriFasce(fd);
+          const r = tipo ? await apriFasce(fd) : await apriSoloQui(fd);
           setEsito(r === "ok" ? null : r);
         }}
       >
+        {tipo ? null : <input type="hidden" name="settimana" value={settimana} />}
         <div className="field">
           <label>Giorni da aprire</label>
           <div className="chips">
@@ -197,7 +284,7 @@ export default function DisponibilitaSettimana({
 
         <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }}>
           <button className="btn primary" type="submit" disabled={!giorni.length}>
-            Apri le fasce
+            {tipo ? "Apri le fasce" : "Apri solo in questa settimana"}
           </button>
           <span className="hint">
             Riempie l&apos;intervallo con fasce una dopo l&apos;altra. Le ore già aperte
@@ -209,11 +296,13 @@ export default function DisponibilitaSettimana({
       {/* ---- la settimana ---- */}
       <div className="settimana-head">
         <span className="sezione" style={{ margin: 0 }}>
-          La tua settimana
+          {tipo
+            ? "La tua settimana tipo"
+            : `Settimana ${ddmm(lunediScelto!)}–${ddmm(addGiorni(lunediScelto!, 6))}`}
         </span>
         <span className="hint">
-          {fasce.length
-            ? `${fasce.length} ${fasce.length === 1 ? "fascia" : "fasce"} · ${postiTotali} ${postiTotali === 1 ? "posto" : "posti"} a settimana`
+          {visibili.length
+            ? `${visibili.length} ${visibili.length === 1 ? "fascia" : "fasce"} · ${postiTotali} ${postiTotali === 1 ? "posto" : "posti"}${tipo ? " a settimana" : ""}`
             : "nessuna fascia aperta"}
         </span>
       </div>
@@ -225,7 +314,10 @@ export default function DisponibilitaSettimana({
             <div key={g} className={`giorno${sue.length ? "" : " vuoto"}`}>
               <header>
                 <span className="dn">{DAYS_S[g]}</span>
-                {sue.length ? (
+                {tipo ? null : (
+                  <span className="dd">{ddmm(addGiorni(lunediScelto!, g))}</span>
+                )}
+                {sue.length && tipo ? (
                   prenotatiNelGiorno(g).length ? (
                     <button
                       className="chiudi-giorno"
@@ -257,7 +349,15 @@ export default function DisponibilitaSettimana({
                   {sue.map((f) => {
                     const persone = prenotatiSu(f);
                     return (
-                      <li key={f.id} className={persone.length ? "occupata" : undefined}>
+                      <li
+                        key={f.id}
+                        className={[
+                          persone.length ? "occupata" : "",
+                          f.straordinaria ? "extra" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || undefined}
+                      >
                         <span className="oraf mono">{f.ora}</span>
                         <span className="det">
                           {f.durata}′ · {f.posti}
@@ -269,7 +369,7 @@ export default function DisponibilitaSettimana({
                             </span>
                           ) : null}
                         </span>
-                        {persone.length ? (
+                        {persone.length && tipo ? (
                           <button
                             type="button"
                             aria-label={`Chiudi ${nome} alle ${f.ora}`}
@@ -277,10 +377,23 @@ export default function DisponibilitaSettimana({
                           >
                             ✕
                           </button>
-                        ) : (
+                        ) : tipo ? (
                           <form action={eliminaDisponibilita}>
                             <input type="hidden" name="id" value={f.id} />
                             <button type="submit" aria-label={`Chiudi ${nome} alle ${f.ora}`}>
+                              ✕
+                            </button>
+                          </form>
+                        ) : (
+                          <form action={chiudiSoloQui}>
+                            <input type="hidden" name="settimana" value={settimana} />
+                            <input type="hidden" name="giorno" value={f.giorno} />
+                            <input type="hidden" name="ora" value={f.ora} />
+                            <button
+                              type="submit"
+                              aria-label={`Chiudi ${nome} alle ${f.ora} solo in questa settimana`}
+                              title="Chiudi solo in questa settimana"
+                            >
                               ✕
                             </button>
                           </form>
@@ -288,6 +401,41 @@ export default function DisponibilitaSettimana({
                       </li>
                     );
                   })}
+                  {chiuseQui
+                    .filter((e) => e.giorno === g)
+                    .map((e) => (
+                      <li key={e.id} className="chiusa">
+                        <span className="oraf mono">{e.ora}</span>
+                        <span className="det">chiusa</span>
+                        <form action={riapriSoloQui}>
+                          <input type="hidden" name="settimana" value={settimana} />
+                          <input type="hidden" name="giorno" value={e.giorno} />
+                          <input type="hidden" name="ora" value={e.ora} />
+                          <button type="submit" title="Rimetti questa fascia">
+                            ↺
+                          </button>
+                        </form>
+                      </li>
+                    ))}
+                </ul>
+              ) : chiuseQui.some((e) => e.giorno === g) ? (
+                <ul>
+                  {chiuseQui
+                    .filter((e) => e.giorno === g)
+                    .map((e) => (
+                      <li key={e.id} className="chiusa">
+                        <span className="oraf mono">{e.ora}</span>
+                        <span className="det">chiusa</span>
+                        <form action={riapriSoloQui}>
+                          <input type="hidden" name="settimana" value={settimana} />
+                          <input type="hidden" name="giorno" value={e.giorno} />
+                          <input type="hidden" name="ora" value={e.ora} />
+                          <button type="submit" title="Rimetti questa fascia">
+                            ↺
+                          </button>
+                        </form>
+                      </li>
+                    ))}
                 </ul>
               ) : (
                 <p className="niente">riposo</p>

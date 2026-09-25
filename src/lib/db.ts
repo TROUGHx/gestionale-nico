@@ -359,3 +359,32 @@ export async function leggiNomiPerFascia(
   }
   return out;
 }
+
+export type Eccezione = {
+  id: string;
+  settimana: string;
+  giorno: number;
+  ora: string;
+  tipo: "chiusa" | "aperta";
+  durata: number;
+  posti: number;
+};
+
+/** Gli scostamenti dalla settimana tipo, per le settimane indicate. */
+export async function leggiEccezioni(settimane: string[]): Promise<Eccezione[]> {
+  if (!settimane.length) return [];
+  const sql = client();
+  const righe = (await sql`
+    select id, settimana, giorno, ora, tipo, durata, posti
+    from eccezioni where settimana = any(${settimane})
+  `) as Record<string, unknown>[];
+  return righe.map((r) => ({
+    id: String(r.id),
+    settimana: String(r.settimana),
+    giorno: Number(r.giorno),
+    ora: String(r.ora).slice(0, 5),
+    tipo: String(r.tipo) as Eccezione["tipo"],
+    durata: Number(r.durata),
+    posti: Number(r.posti),
+  }));
+}

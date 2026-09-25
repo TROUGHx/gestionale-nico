@@ -149,6 +149,14 @@ creare doppioni. Sotto c'è la settimana intera, giorno per giorno: si chiude
 una singola fascia con la ✕ o un giorno intero con *chiudi*. Da lì si copia
 anche il link.
 
+**Settimana tipo ed eccezioni.** In cima alla finestra si sceglie cosa si sta
+modificando: la **settimana tipo**, che vale ogni settimana da qui in avanti,
+oppure una **settimana precisa** (con le date reali di ogni giorno). Lavorando
+su una settimana precisa, la ✕ chiude la fascia **solo lì** — compare barrata
+con una freccia per rimetterla — e "Apri solo in questa settimana" aggiunge
+fasce straordinarie, segnate col bordo tratteggiato. Serve per ferie, festivi o
+un allenamento in più, senza toccare la settimana tipo.
+
 **Chiudere una fascia dove c'è gente:** compare una finestra con i nomi di chi
 è già prenotato e la data di ciascuno. Chiudere la fascia **non disdice** quegli
 allenamenti — restano in agenda e vanno spostati o eliminati da lì — impedisce

@@ -6,12 +6,13 @@ import {
   leggiClienti,
   leggiConfig,
   leggiDisponibilita,
+  leggiEccezioni,
   leggiInvii,
   leggiIscrittiPerFascia,
   leggiSessioni,
   leggiUtenti,
 } from "@/lib/db";
-import { chiaveSettimana, iso, lunediDaChiave, lunediDi } from "@/lib/date";
+import { addGiorni, chiaveSettimana, iso, lunediDaChiave, lunediDi } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +24,15 @@ export default async function Pagina({
   const { w } = await searchParams;
   const lunedi = lunediDaChiave(w ?? "") ?? lunediDi(new Date());
   const settimana = chiaveSettimana(lunedi);
+  // Le prossime settimane servono per gli scostamenti dalla settimana tipo.
+  const oggiLunedi = lunediDi(new Date());
+  const prossimeSettimane = [0, 1, 2, 3].map((i) =>
+    chiaveSettimana(addGiorni(oggiLunedi, i * 7))
+  );
 
   try {
-    const [clienti, sessioni, config, invii, richieste, fasce, iscritti, utenti] = await Promise.all([
+    const [clienti, sessioni, config, invii, richieste, fasce, iscritti, utenti, eccezioni] =
+      await Promise.all([
       leggiClienti(),
       leggiSessioni(settimana),
       leggiConfig(),
@@ -34,7 +41,8 @@ export default async function Pagina({
       leggiDisponibilita(),
       leggiIscrittiPerFascia(),
       leggiUtenti(),
-    ]);
+      leggiEccezioni(prossimeSettimane),
+      ]);
 
     return (
       <Shell nomePt={config.nomePt} richieste={richieste}>
@@ -48,6 +56,7 @@ export default async function Pagina({
           fasce={fasce}
           iscritti={iscritti}
           senzaScheda={utenti.filter((u) => !u.clienteId)}
+          eccezioni={eccezioni}
         />
       </Shell>
     );

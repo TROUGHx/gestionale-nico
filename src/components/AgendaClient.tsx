@@ -7,7 +7,7 @@ import InvioModal from "./InvioModal";
 import DisponibilitaSettimana from "./DisponibilitaSettimana";
 import { improntaOrari } from "@/lib/messaggio";
 import { caricaEsempio, eliminaSessione, salvaSessione } from "@/actions";
-import type { Disponibilita, Invio, Iscritto, Utente } from "@/lib/db";
+import type { Disponibilita, Eccezione, Invio, Iscritto, Utente } from "@/lib/db";
 import {
   DAYS,
   DAYS_S,
@@ -41,6 +41,7 @@ export default function AgendaClient({
   fasce,
   iscritti,
   senzaScheda,
+  eccezioni,
 }: {
   lunediIso: string;
   settimana: string;
@@ -52,6 +53,7 @@ export default function AgendaClient({
   iscritti: Record<string, Iscritto[]>;
   /** Registrati dal link che non hanno ancora una scheda in rubrica. */
   senzaScheda: Utente[];
+  eccezioni: Eccezione[];
 }) {
   const lunedi = useMemo(() => new Date(`${lunediIso}T00:00:00`), [lunediIso]);
   const [bozza, setBozza] = useState<Bozza | null>(null);
@@ -355,6 +357,7 @@ export default function AgendaClient({
             fasce={fasce}
             autoConferma={config.autoConferma}
             iscritti={iscritti}
+            eccezioni={eccezioni}
             dentroFinestra
           />
         </Modal>

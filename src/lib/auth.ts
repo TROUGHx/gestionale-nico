@@ -1,10 +1,11 @@
 import { SignJWT, jwtVerify } from "jose";
+import { env } from "./env";
 
 export const COOKIE = "gest_sess";
 const DURATA_GIORNI = 30;
 
 function segreto() {
-  const s = process.env.AUTH_SECRET;
+  const s = env("AUTH_SECRET");
   if (!s || s.length < 16) {
     throw new Error(
       "AUTH_SECRET mancante o troppo corta. Generane una con: openssl rand -base64 32"
@@ -15,7 +16,7 @@ function segreto() {
 
 /** Confronto a tempo costante, per non far trapelare la password carattere per carattere. */
 export function passwordCorretta(inserita: string) {
-  const attesa = process.env.APP_PASSWORD ?? "";
+  const attesa = env("APP_PASSWORD");
   if (!attesa) return false;
   const a = new TextEncoder().encode(inserita);
   const b = new TextEncoder().encode(attesa);

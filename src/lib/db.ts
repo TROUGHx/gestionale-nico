@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import { env } from "./env";
 import {
   CONFIG_DEFAULT,
   TEMPLATE_DEFAULT,
@@ -8,7 +9,7 @@ import {
 } from "./types";
 
 function client() {
-  const url = process.env.DATABASE_URL;
+  const url = env("DATABASE_URL");
   if (!url) {
     throw new Error(
       "DATABASE_URL non è impostata. In locale mettila in .env.local, su Vercel nelle Environment Variables del progetto."

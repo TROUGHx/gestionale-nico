@@ -36,8 +36,8 @@ export default function ImpostazioniClient({
     : componiMessaggio(
         "Giulia",
         [
-          `• ${DAYS_S[0]} ${ddmm(lunedi)} · 18:00–19:00 · Individuale`,
-          `• ${DAYS_S[2]} ${ddmm(addGiorni(lunedi, 2))} · 18:00–19:00 · Individuale`,
+          `• ${DAYS_S[0]} ${ddmm(lunedi)} · 18:00–19:00`,
+          `• ${DAYS_S[2]} ${ddmm(addGiorni(lunedi, 2))} · 18:00–19:00`,
         ],
         lunedi,
         bozza

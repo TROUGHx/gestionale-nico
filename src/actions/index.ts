@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { COOKIE, COOKIE_OPTS, creaToken, passwordCorretta } from "@/lib/auth";
 import { addGiorni, chiaveSettimana, iso, lunediDaChiave } from "@/lib/date";
-import { TIPI, type Config } from "@/lib/types";
+import { type Config } from "@/lib/types";
 
 function id() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -85,8 +85,6 @@ export async function salvaSessione(form: FormData) {
   const giorno = Math.min(6, Math.max(0, Number(form.get("giorno") ?? 0)));
   const ora = /^\d{2}:\d{2}$/.test(String(form.get("ora"))) ? String(form.get("ora")) : "18:00";
   const durata = Math.min(240, Math.max(15, Number(form.get("durata") ?? 60)));
-  const tipoIn = testo(form.get("tipo"), 30);
-  const tipo = TIPI.some((t) => t.id === tipoIn) ? tipoIn : "individuale";
   const note = testo(form.get("note"));
   const clienti = form
     .getAll("clienti")
@@ -99,11 +97,11 @@ export async function salvaSessione(form: FormData) {
 
   const db = sql();
   await db`
-    insert into sessioni (id, settimana, data, giorno, ora, durata, tipo, note)
-    values (${sid}, ${settimana}, ${data}, ${giorno}, ${ora}, ${durata}, ${tipo}, ${note})
+    insert into sessioni (id, settimana, data, giorno, ora, durata, note)
+    values (${sid}, ${settimana}, ${data}, ${giorno}, ${ora}, ${durata}, ${note})
     on conflict (id) do update set
       settimana = excluded.settimana, data = excluded.data, giorno = excluded.giorno,
-      ora = excluded.ora, durata = excluded.durata, tipo = excluded.tipo, note = excluded.note
+      ora = excluded.ora, durata = excluded.durata, note = excluded.note
   `;
   await db`delete from sessione_clienti where sessione_id = ${sid}`;
   for (const cid of clienti) {
@@ -170,17 +168,17 @@ export async function caricaEsempio(form: FormData) {
   }
 
   const sedute = [
-    { giorno: 0, ora: "18:00", durata: 60, tipo: "individuale", clienti: [ids[0]], note: "" },
-    { giorno: 1, ora: "07:30", durata: 45, tipo: "individuale", clienti: [ids[1]], note: "" },
-    { giorno: 2, ora: "18:00", durata: 60, tipo: "duo", clienti: [ids[0], ids[2]], note: "" },
-    { giorno: 4, ora: "19:00", durata: 60, tipo: "gruppo", clienti: ids, note: "sala pesi" },
+    { giorno: 0, ora: "18:00", durata: 60, clienti: [ids[0]], note: "" },
+    { giorno: 1, ora: "07:30", durata: 45, clienti: [ids[1]], note: "" },
+    { giorno: 2, ora: "18:00", durata: 60, clienti: [ids[0], ids[2]], note: "" },
+    { giorno: 4, ora: "19:00", durata: 60, clienti: ids, note: "sala pesi" },
   ];
   for (const s of sedute) {
     const sid = id();
     await db`
-      insert into sessioni (id, settimana, data, giorno, ora, durata, tipo, note)
+      insert into sessioni (id, settimana, data, giorno, ora, durata, note)
       values (${sid}, ${settimana}, ${iso(addGiorni(lunedi, s.giorno))}, ${s.giorno},
-              ${s.ora}, ${s.durata}, ${s.tipo}, ${s.note})
+              ${s.ora}, ${s.durata}, ${s.note})
     `;
     for (const cid of s.clienti) {
       await db`insert into sessione_clienti (sessione_id, cliente_id) values (${sid}, ${cid})`;

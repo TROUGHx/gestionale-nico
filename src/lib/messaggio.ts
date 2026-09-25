@@ -1,11 +1,5 @@
 import { DAYS_S, addGiorni, ddmm, minuti, orario, settimanaISO } from "./date";
-import {
-  type Cliente,
-  type Config,
-  type Sessione,
-  nomeCompleto,
-  tipoDi,
-} from "./types";
+import { type Cliente, type Config, type Sessione, nomeCompleto } from "./types";
 
 /** Numero in formato wa.me: sole cifre, con prefisso internazionale. */
 export function numeroWa(tel: string, prefisso: string) {
@@ -68,7 +62,7 @@ export function destinatariSettimana(
     const righe = sue.map((s) => {
       const fine = orario(minuti(s.ora) + s.durata);
       const nota = s.note ? ` (${s.note})` : "";
-      return `• ${DAYS_S[s.giorno]} ${ddmm(addGiorni(lunedi, s.giorno))} · ${s.ora}–${fine} · ${tipoDi(s.tipo).label}${nota}`;
+      return `• ${DAYS_S[s.giorno]} ${ddmm(addGiorni(lunedi, s.giorno))} · ${s.ora}–${fine}${nota}`;
     });
 
     out.push({

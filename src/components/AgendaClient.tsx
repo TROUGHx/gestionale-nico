@@ -18,12 +18,10 @@ import {
 } from "@/lib/date";
 import {
   DURATE,
-  TIPI,
   type Cliente,
   type Config,
   type Sessione,
   nomeCompleto,
-  tipoDi,
 } from "@/lib/types";
 
 const PXMIN = 1.25; // pixel per minuto
@@ -199,22 +197,18 @@ export default function AgendaClient({
                       ) : null}
                       {pack.items.map(({ sess, lane }) => {
                         const i0 = minuti(sess.ora);
-                        const t = tipoDi(sess.tipo);
                         const w = 100 / pack.lanes;
                         return (
                           <button
                             key={sess.id}
                             type="button"
                             className={`sess${sess.clienti.length ? "" : " libero"}`}
-                            style={
-                              {
-                                top: (i0 - inizio) * PXMIN,
-                                height: Math.max(24, sess.durata * PXMIN - 3),
-                                left: `calc(${w * lane}% + 3px)`,
-                                width: `calc(${w}% - 6px)`,
-                                ["--tc" as string]: `var(${t.v})`,
-                              } as React.CSSProperties
-                            }
+                            style={{
+                              top: (i0 - inizio) * PXMIN,
+                              height: Math.max(24, sess.durata * PXMIN - 3),
+                              left: `calc(${w * lane}% + 3px)`,
+                              width: `calc(${w}% - 6px)`,
+                            }}
                             onClick={(e) => {
                               e.stopPropagation();
                               setBozza(sess);
@@ -224,7 +218,9 @@ export default function AgendaClient({
                               {sess.ora}–{orario(i0 + sess.durata)}
                             </div>
                             <div className="sn">{etichetta(sess)}</div>
-                            {sess.durata >= 45 ? <div className="sx">{t.label}</div> : null}
+                            {sess.note && sess.durata >= 45 ? (
+                              <div className="sx">{sess.note}</div>
+                            ) : null}
                           </button>
                         );
                       })}
@@ -249,26 +245,22 @@ export default function AgendaClient({
                       {ss.length ? `${ss.length} ${ss.length === 1 ? "sessione" : "sessioni"}` : "libero"}
                     </span>
                   </header>
-                  {ss.map((sess) => {
-                    const t = tipoDi(sess.tipo);
-                    return (
-                      <button
-                        key={sess.id}
-                        type="button"
-                        className="slot"
-                        style={{ ["--tc" as string]: `var(${t.v})` } as React.CSSProperties}
-                        onClick={() => setBozza(sess)}
-                      >
-                        <span className="t">{sess.ora}</span>
-                        <span className="b">
-                          <span className="n">{etichetta(sess)}</span>
-                          <span className="m">
-                            {t.label} · {sess.durata} min{sess.note ? ` · ${sess.note}` : ""}
-                          </span>
+                  {ss.map((sess) => (
+                    <button
+                      key={sess.id}
+                      type="button"
+                      className="slot"
+                      onClick={() => setBozza(sess)}
+                    >
+                      <span className="t">{sess.ora}</span>
+                      <span className="b">
+                        <span className="n">{etichetta(sess)}</span>
+                        <span className="m">
+                          {sess.durata} min{sess.note ? ` · ${sess.note}` : ""}
                         </span>
-                      </button>
-                    );
-                  })}
+                      </span>
+                    </button>
+                  ))}
                   <button
                     className="dayadd"
                     type="button"
@@ -329,7 +321,6 @@ function EditorSessione({
   onClose: () => void;
 }) {
   const nuova = !bozza.id;
-  const [tipo, setTipo] = useState(bozza.tipo ?? "individuale");
   const [scelti, setScelti] = useState<string[]>(bozza.clienti ?? []);
   const [cerca, setCerca] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -358,7 +349,6 @@ function EditorSessione({
       >
         <input type="hidden" name="id" value={bozza.id ?? ""} />
         <input type="hidden" name="settimana" value={settimana} />
-        <input type="hidden" name="tipo" value={tipo} />
         {scelti.map((id) => (
           <input key={id} type="hidden" name="clienti" value={id} />
         ))}
@@ -387,23 +377,6 @@ function EditorSessione({
                 </option>
               ))}
             </select>
-          </div>
-        </div>
-
-        <div className="field">
-          <label>Tipo di seduta</label>
-          <div className="chips">
-            {TIPI.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className="chip"
-                aria-pressed={tipo === t.id}
-                onClick={() => setTipo(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
           </div>
         </div>
 

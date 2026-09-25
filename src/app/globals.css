@@ -5,7 +5,6 @@
   --accent:#0E6E6B; --accent-ink:#0A4F4D; --accent-soft:#DCEBE8; --on-accent:#FFFFFF;
   --wa:#1B9E50; --wa-soft:#E2F3E8;
   --warn:#A9501C; --warn-soft:#F6E7DC;
-  --t1:#0E6E6B; --t2:#3A5FA8; --t3:#8A5B12; --t4:#7A3E86; --t5:#4C6B33;
   --shadow:0 1px 2px rgba(25,30,29,.05), 0 8px 24px -12px rgba(25,30,29,.18);
   --shadow-lift:0 2px 6px rgba(25,30,29,.08), 0 18px 46px -18px rgba(25,30,29,.34);
   --radius:12px;
@@ -22,7 +21,6 @@
     --accent:#4FC7BE; --accent-ink:#8FE0D9; --accent-soft:#17332F; --on-accent:#08211F;
     --wa:#43C97A; --wa-soft:#15301F;
     --warn:#E39A63; --warn-soft:#33241A;
-    --t1:#4FC7BE; --t2:#83A8F0; --t3:#D9A64A; --t4:#C58ED0; --t5:#9CC06F;
     --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.7);
     --shadow-lift:0 2px 6px rgba(0,0,0,.45), 0 18px 46px -18px rgba(0,0,0,.85);
     color-scheme:dark;
@@ -35,7 +33,6 @@
   --accent:#4FC7BE; --accent-ink:#8FE0D9; --accent-soft:#17332F; --on-accent:#08211F;
   --wa:#43C97A; --wa-soft:#15301F;
   --warn:#E39A63; --warn-soft:#33241A;
-  --t1:#4FC7BE; --t2:#83A8F0; --t3:#D9A64A; --t4:#C58ED0; --t5:#9CC06F;
   --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.7);
   --shadow-lift:0 2px 6px rgba(0,0,0,.45), 0 18px 46px -18px rgba(0,0,0,.85);
   color-scheme:dark;
@@ -167,9 +164,6 @@ a{color:inherit}
 .modal .body{padding:16px;display:flex;flex-direction:column;gap:13px;overflow-y:auto}
 .modal>footer{display:flex;gap:9px;align-items:center;padding:13px 16px;border-top:1px solid var(--line);background:var(--surface-2);flex-wrap:wrap}
 .modal>footer .sp{flex:1}
-.chips{display:flex;gap:6px;flex-wrap:wrap}
-.chip{appearance:none;cursor:pointer;border:1px solid var(--line-strong);background:var(--surface-2);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600;color:var(--muted)}
-.chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
 .picker{border:1px solid var(--line-strong);border-radius:10px;max-height:190px;overflow-y:auto;background:var(--surface-2)}
 .picker label{display:flex;gap:9px;align-items:center;padding:8px 11px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
 .picker label:last-child{border-bottom:0}

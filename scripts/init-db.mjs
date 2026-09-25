@@ -41,8 +41,16 @@ const istruzioni = schema
   .map((s) => s.trim())
   .filter((s) => s && !s.split("\n").every((r) => r.trim().startsWith("--")));
 
+// Il driver espone solo il tag di template, non un metodo query(): per una
+// istruzione fissa costruisco a mano l'array di stringhe che il tag si aspetta.
+function esegui(testo) {
+  const parti = [testo];
+  parti.raw = [testo];
+  return sql(parti);
+}
+
 for (const istruzione of istruzioni) {
-  await sql.query(istruzione);
+  await esegui(istruzione);
 }
 
 console.log(`Database pronto: ${istruzioni.length} istruzioni eseguite.`);

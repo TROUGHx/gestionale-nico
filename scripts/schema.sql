@@ -16,11 +16,14 @@ create table if not exists sessioni (
   giorno    int  not null,              -- 0 = lunedì … 6 = domenica
   ora       text not null,              -- HH:MM
   durata    int  not null default 60,   -- minuti
-  tipo      text not null default 'individuale',
   note      text not null default ''
 );
 
 create index if not exists sessioni_settimana_idx on sessioni (settimana);
+
+-- Il tipo di seduta (individuale, duo, gruppo…) è stato rimosso:
+-- toglie la colonna anche dai database creati prima.
+alter table sessioni drop column if exists tipo;
 
 -- Chi si allena in quale seduta. La cancellazione a cascata tiene
 -- l'agenda pulita quando si elimina un cliente o una sessione.

@@ -36,7 +36,7 @@ export async function leggiClienti(): Promise<Cliente[]> {
 export async function leggiSessioni(settimana: string): Promise<Sessione[]> {
   const sql = client();
   const righe = (await sql`
-    select s.id, s.settimana, s.data, s.giorno, s.ora, s.durata, s.tipo, s.note,
+    select s.id, s.settimana, s.data, s.giorno, s.ora, s.durata, s.note,
            coalesce(
              array_agg(sc.cliente_id) filter (where sc.cliente_id is not null),
              '{}'
@@ -59,7 +59,6 @@ export async function leggiSessioni(settimana: string): Promise<Sessione[]> {
     giorno: Number(r.giorno),
     ora: String(r.ora).slice(0, 5),
     durata: Number(r.durata),
-    tipo: String(r.tipo),
     note: String(r.note ?? ""),
     clienti: (r.clienti as string[]) ?? [],
   }));

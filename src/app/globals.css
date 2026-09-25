@@ -89,9 +89,9 @@ a{color:inherit}
 .icon-btn{appearance:none;cursor:pointer;background:var(--surface);border:1px solid var(--line-strong);width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2);text-decoration:none}
 .icon-btn:hover{background:var(--surface-2);color:var(--ink)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
-.field{display:flex;flex-direction:column;gap:5px}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
 .field label{font-size:11.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
-.field input,.field select,.field textarea{background:var(--surface-2);border:1px solid var(--line-strong);border-radius:9px;padding:9px 11px;width:100%}
+.field input,.field select,.field textarea{background:var(--surface-2);border:1px solid var(--line-strong);border-radius:9px;padding:9px 11px;width:100%;min-width:0;max-width:100%}
 .field textarea{resize:vertical;min-height:84px;line-height:1.55;font-family:var(--font-m);font-size:13px}
 .hint{font-size:12.5px;color:var(--faint)}
 .row{display:flex;gap:10px;flex-wrap:wrap}
@@ -211,6 +211,10 @@ a{color:inherit}
 
 /* ---------- telefono: barra in alto su due righe ---------- */
 @media (max-width:560px){
+  /* Il campo piu' largo (il giorno) prende una riga sua; gli altri si
+     affiancano, e vanno a capo da soli se il testo e' ingrandito. */
+  .modal .row>.field{flex:1 1 110px}
+  .modal .row>.field:first-child{flex:1 1 100%}
   .topbar-in{gap:9px;row-gap:8px}
   .brand{flex:1 1 auto}
   .nav{order:3;flex:1 0 100%;margin-left:0}

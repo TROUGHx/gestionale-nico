@@ -6,10 +6,10 @@ import {
   leggiConfig,
   leggiDisponibilita,
   leggiEccezioni,
+  leggiAllenamentiUtente,
   leggiFasceOccupateDa,
   leggiOccupazione,
   leggiNomiPerFascia,
-  leggiPrenotazioniUtente,
   leggiUtente,
 } from "@/lib/db";
 import { addGiorni, chiaveSettimana, iso, lunediDi } from "@/lib/date";
@@ -42,7 +42,7 @@ export default async function Pagina() {
       leggiDisponibilita(),
       leggiOccupazione(settimane),
       leggiAttesaSettimana(settimane),
-      leggiPrenotazioniUtente(utente.id),
+      leggiAllenamentiUtente(utente.id, utente.clienteId),
       leggiNomiPerFascia(settimane),
       leggiEccezioni(settimane),
       leggiFasceOccupateDa(utente.id, utente.clienteId, settimane),

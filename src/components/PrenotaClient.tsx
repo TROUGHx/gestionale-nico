@@ -4,7 +4,7 @@ import { useActionState, useMemo, useState } from "react";
 import Modal from "./Modal";
 import { creaPrenotazione, esciUtente } from "@/actions";
 import { DAYS, addGiorni, ddmm, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
-import type { Disponibilita, Eccezione, Prenotazione, Utente } from "@/lib/db";
+import type { AllenamentoMio, Disponibilita, Eccezione, Utente } from "@/lib/db";
 import { fasceDellaSettimana } from "@/lib/fasce";
 
 type Scelta = { settimana: string; giorno: number; ora: string; durata: number };
@@ -33,7 +33,7 @@ export default function PrenotaClient({
   occupazione: Record<string, number>;
   inAttesa: Record<string, number>;
   utente: Utente;
-  mie: Prenotazione[];
+  mie: AllenamentoMio[];
   autoConferma: boolean;
   nomi: Record<string, string[]>;
 }) {
@@ -263,17 +263,21 @@ export default function PrenotaClient({
   );
 }
 
-/** Le richieste dell'utente, cosi' sa a che punto e' senza dover chiedere. */
-function MieiAllenamenti({ mie, nomePt }: { mie: Prenotazione[]; nomePt: string }) {
-  const rilevanti = mie.filter((p) => p.stato !== "rifiutata").slice(0, 6);
-  if (!rilevanti.length) return null;
+/**
+ * Gli allenamenti della persona: quelli confermati arrivano dall'agenda, e
+ * quindi comprendono anche quelli che il trainer inserisce lui senza che sia
+ * passata una richiesta.
+ */
+function MieiAllenamenti({ mie, nomePt }: { mie: AllenamentoMio[]; nomePt: string }) {
+  if (!mie.length) return null;
+  const mostrati = mie.slice(0, 8);
 
   return (
     <div className="card" style={{ padding: "4px 0", marginBottom: 16 }}>
       <div className="sezione" style={{ padding: "8px 13px 4px" }}>
         I tuoi allenamenti
       </div>
-      {rilevanti.map((p) => {
+      {mostrati.map((p) => {
         const [a, m, g] = p.data.split("-");
         return (
           <div key={p.id} className="sendrow" style={{ background: "none" }}>
@@ -282,17 +286,26 @@ function MieiAllenamenti({ mie, nomePt }: { mie: Prenotazione[]; nomePt: string 
                 <span>
                   {DAYS[p.giorno]} {g}/{m}/{a} alle {p.ora}
                 </span>
-                <span className={`tick ${p.stato === "accettata" ? "" : "attesa"}`}>
-                  {p.stato === "accettata" ? "✓ confermato" : "in attesa"}
+                <span className={`tick ${p.stato === "confermato" ? "" : "attesa"}`}>
+                  {p.stato === "confermato" ? "✓ confermato" : "in attesa"}
                 </span>
               </div>
-              {p.stato === "attesa" ? (
-                <div className="m">{nomePt || "Il trainer"} non ha ancora risposto.</div>
-              ) : null}
+              <div className="m">
+                {p.durata} min
+                {p.note ? ` · ${p.note}` : ""}
+                {p.stato === "in attesa"
+                  ? ` · ${nomePt || "Il trainer"} non ha ancora risposto`
+                  : ""}
+              </div>
             </div>
           </div>
         );
       })}
+      {mie.length > mostrati.length ? (
+        <div className="m" style={{ padding: "4px 13px 10px", color: "var(--faint)" }}>
+          …e altri {mie.length - mostrati.length}.
+        </div>
+      ) : null}
     </div>
   );
 }

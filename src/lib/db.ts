@@ -420,3 +420,67 @@ export async function leggiFasceOccupateDa(
 
   return [...chiavi];
 }
+
+export type AllenamentoMio = {
+  id: string;
+  data: string;
+  giorno: number;
+  ora: string;
+  durata: number;
+  note: string;
+  stato: "confermato" | "in attesa";
+};
+
+/**
+ * Gli allenamenti di una persona da oggi in avanti, visti dal suo lato:
+ * quelli confermati si leggono dall'agenda vera, cosi' compaiono anche
+ * quando e' il trainer a inserirli a mano; a questi si aggiungono le sue
+ * richieste ancora in attesa, che in agenda non ci sono ancora.
+ */
+export async function leggiAllenamentiUtente(
+  utenteId: string,
+  clienteId: string | null
+): Promise<AllenamentoMio[]> {
+  const sql = client();
+  const out: AllenamentoMio[] = [];
+
+  if (clienteId) {
+    const sedute = (await sql`
+      select s.id, s.data, s.giorno, s.ora, s.durata, s.note
+      from sessioni s
+      join sessione_clienti sc on sc.sessione_id = s.id
+      where sc.cliente_id = ${clienteId} and s.data >= current_date
+      order by s.data, s.ora
+    `) as Record<string, unknown>[];
+    for (const r of sedute) {
+      out.push({
+        id: String(r.id),
+        data: soloData(r.data),
+        giorno: Number(r.giorno),
+        ora: String(r.ora).slice(0, 5),
+        durata: Number(r.durata),
+        note: String(r.note ?? ""),
+        stato: "confermato",
+      });
+    }
+  }
+
+  const attesa = (await sql`
+    select id, data, giorno, ora, durata, note from prenotazioni
+    where utente_id = ${utenteId} and stato = 'attesa' and data >= current_date
+    order by data, ora
+  `) as Record<string, unknown>[];
+  for (const r of attesa) {
+    out.push({
+      id: String(r.id),
+      data: soloData(r.data),
+      giorno: Number(r.giorno),
+      ora: String(r.ora).slice(0, 5),
+      durata: Number(r.durata),
+      note: String(r.note ?? ""),
+      stato: "in attesa",
+    });
+  }
+
+  return out.sort((a, b) => a.data.localeCompare(b.data) || a.ora.localeCompare(b.ora));
+}

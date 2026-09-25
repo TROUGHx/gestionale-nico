@@ -33,7 +33,11 @@ export default function RichiesteClient({
         <h3>Nessuna richiesta in attesa</h3>
         <p>
           Quando qualcuno si prenota dal link pubblico lo trovi qui, e decidi tu se
-          accettarlo. Il link e gli orari che apri si impostano in Impostazioni.
+          accettarlo.
+        </p>
+        <p>
+          Il link da dare alle persone, gli orari che apri e l&apos;interruttore per
+          accettare in automatico stanno in <strong>Agenda → Gestisci orari</strong>.
         </p>
       </div>
     );
@@ -86,7 +90,8 @@ export default function RichiesteClient({
       <p className="hint" style={{ marginTop: 12 }}>
         Accettando, la persona entra in agenda a quell&apos;ora e finisce fra i clienti. Se
         ha lo stesso numero di una scheda già presente, viene riusata quella invece di
-        crearne una nuova.
+        crearne una nuova. Se non vuoi più decidere ogni volta, in{" "}
+        <strong>Agenda → Gestisci orari</strong> puoi far entrare le prenotazioni da sole.
       </p>
     </>
   );

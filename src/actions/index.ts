@@ -12,7 +12,6 @@ import {
   emailValida,
   improntaPassword,
   passwordCombacia,
-  passwordProvvisoria,
   tokenUtente,
   utenteDalToken,
 } from "@/lib/utenti";
@@ -106,19 +105,71 @@ export async function creaCliente(_stato: string | null, form: FormData): Promis
   return "ok";
 }
 
-export async function aggiornaCliente(form: FormData) {
+/**
+ * Aggiorna la scheda e, nella stessa passata, l'accesso online: crea
+ * l'account se non c'e' ancora, cambia l'email, e imposta la password quando
+ * ne viene scritta una nuova. La password si lascia vuota per non toccarla.
+ */
+export async function aggiornaCliente(
+  _stato: string | null,
+  form: FormData
+): Promise<string> {
   const cid = testo(form.get("id"), 40);
-  if (!cid) return;
+  if (!cid) return "Cliente non trovato.";
 
-  await sql()`
+  const nome = testo(form.get("nome"), 80);
+  const cognome = testo(form.get("cognome"), 80);
+  const telefono = testo(form.get("telefono"), 40);
+  const email = emailNormalizzata(String(form.get("email") ?? ""));
+  const password = String(form.get("password") ?? "");
+
+  if (email && !emailValida(email)) return "Controlla l'indirizzo email.";
+  if (password && password.length < 8) return "La password deve avere almeno 8 caratteri.";
+
+  const db = sql();
+  const conti = (await db`
+    select id, email from utenti where cliente_id = ${cid} limit 1
+  `) as { id: string; email: string }[];
+  const conto = conti[0];
+
+  if (!conto && password && !email) return "Per creare l'accesso serve anche l'email.";
+  if (!conto && email && !password) return "Per creare l'accesso serve anche una password.";
+
+  if (email) {
+    const altrui = (await db`
+      select id from utenti where email = ${email} and cliente_id is distinct from ${cid}
+    `) as { id: string }[];
+    if (altrui.length) return "Questa email è già usata da un altro account.";
+  }
+
+  await db`
     update clienti
-    set nome     = ${testo(form.get("nome"), 80)},
-        cognome  = ${testo(form.get("cognome"), 80)},
-        telefono = ${testo(form.get("telefono"), 40)},
-        note     = ${testo(form.get("note"))}
+    set nome = ${nome}, cognome = ${cognome}, telefono = ${telefono},
+        note = ${testo(form.get("note"))}
     where id = ${cid}
   `;
+
+  if (conto) {
+    if (email && email !== conto.email) {
+      await db`update utenti set email = ${email} where id = ${conto.id}`;
+    }
+    if (password) {
+      await db`update utenti set impronta = ${await improntaPassword(password)} where id = ${conto.id}`;
+    }
+    await db`
+      update utenti set nome = ${nome}, cognome = ${cognome}, telefono = ${telefono}
+      where id = ${conto.id}
+    `;
+  } else if (email && password) {
+    await db`
+      insert into utenti (id, nome, cognome, email, telefono, impronta, cliente_id)
+      values (${id()}, ${nome}, ${cognome}, ${email}, ${telefono},
+              ${await improntaPassword(password)}, ${cid})
+    `;
+  }
+
   revalidatePath("/", "layout");
+  return "ok";
 }
 
 export async function eliminaCliente(form: FormData) {
@@ -566,9 +617,9 @@ export async function creaPrenotazione(
     return "Qualcuno ha appena preso l'ultimo posto: scegli un altro orario.";
   }
 
-  // Interruttore in Impostazioni: o la richiesta aspetta il trainer, o entra
-  // dritta in agenda. In entrambi i casi resta registrata, cosi' il trainer
-  // vede sempre da dove arriva una persona.
+  // Interruttore in Agenda > Gestisci orari: o la richiesta aspetta il
+  // trainer, o entra dritta in agenda. In entrambi i casi resta registrata,
+  // cosi' il trainer vede sempre da dove arriva una persona.
   const impostazioni = (await db`select auto_conferma from config where id = 1`) as {
     auto_conferma: boolean;
   }[];
@@ -685,16 +736,6 @@ export async function esciUtente() {
   const store = await cookies();
   store.delete(COOKIE_UTENTE);
   redirect("/prenota");
-}
-
-/** Il trainer assegna una password nuova: l'unica via, non c'e' il recupero via email. */
-export async function nuovaPasswordUtente(form: FormData): Promise<string> {
-  const uid = testo(form.get("id"), 40);
-  if (!uid) return "";
-  const nuova = passwordProvvisoria();
-  await sql()`update utenti set impronta = ${await improntaPassword(nuova)} where id = ${uid}`;
-  revalidatePath("/", "layout");
-  return nuova;
 }
 
 /** L'interruttore del link pubblico, senza toccare il resto delle impostazioni. */

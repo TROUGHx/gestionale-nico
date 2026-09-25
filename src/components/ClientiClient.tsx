@@ -1,14 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import Modal from "./Modal";
-import {
-  aggiornaCliente,
-  caricaEsempio,
-  creaCliente,
-  eliminaCliente,
-  nuovaPasswordUtente,
-} from "@/actions";
+import { aggiornaCliente, caricaEsempio, creaCliente, eliminaCliente } from "@/actions";
 import type { Utente } from "@/lib/db";
 import { type Cliente, nomeCompleto } from "@/lib/types";
 
@@ -26,6 +20,24 @@ export default function ClientiClient({
   const [inModifica, setInModifica] = useState<Cliente | null>(null);
   const [daEliminare, setDaEliminare] = useState<Cliente | null>(null);
   const [nuovo, setNuovo] = useState(false);
+  const [cerca, setCerca] = useState("");
+
+  // L'account collegato a ciascuna scheda: dice chi entra online e riempie
+  // l'email nella finestra di modifica.
+  const contoDi = useMemo(() => {
+    const m: Record<string, Utente> = {};
+    for (const u of utenti) if (u.clienteId) m[u.clienteId] = u;
+    return m;
+  }, [utenti]);
+
+  const q = cerca.trim().toLowerCase();
+  const visibili = q
+    ? clienti.filter((c) =>
+        `${nomeCompleto(c)} ${c.telefono} ${contoDi[c.id]?.email ?? ""}`
+          .toLowerCase()
+          .includes(q)
+      )
+    : clienti;
 
   return (
     <>
@@ -37,6 +49,25 @@ export default function ClientiClient({
           Nuovo cliente
         </button>
       </div>
+
+      {clienti.length > 4 ? (
+        <div className="field" style={{ marginBottom: 14 }}>
+          <input
+            id="cercaCliente"
+            type="search"
+            placeholder="Cerca per nome, telefono o email…"
+            value={cerca}
+            onChange={(e) => setCerca(e.target.value)}
+            aria-label="Cerca cliente"
+          />
+          {q ? (
+            <span className="hint">
+              {visibili.length} {visibili.length === 1 ? "risultato" : "risultati"} su{" "}
+              {clienti.length}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {clienti.length === 0 ? (
         <div className="card empty">
@@ -62,16 +93,23 @@ export default function ClientiClient({
             </form>
           </div>
         </div>
+      ) : visibili.length === 0 ? (
+        <div className="card empty">
+          <h3>Nessuno trovato</h3>
+          <p>Nessun cliente corrisponde a «{cerca}».</p>
+        </div>
       ) : (
         <div className="clientgrid">
-          {clienti.map((c) => {
+          {visibili.map((c) => {
             const n = sedute[c.id] ?? 0;
+            const conto = contoDi[c.id];
             return (
               <div key={c.id} className="card clientcard">
                 <div className="cn">{nomeCompleto(c)}</div>
                 <div className={`ct mono${c.telefono ? "" : " missing"}`}>
                   {c.telefono || "numero mancante"}
                 </div>
+                {conto ? <div className="ct mono conaccesso">{conto.email}</div> : null}
                 {c.note ? <div className="cnote">{c.note}</div> : null}
                 <div className="cbar">
                   <span className="wk">
@@ -98,56 +136,12 @@ export default function ClientiClient({
 
       {nuovo ? <NuovoCliente onChiudi={() => setNuovo(false)} /> : null}
 
-      <AccountOnline utenti={utenti} />
-
       {inModifica ? (
-        <Modal titolo="Modifica cliente" onClose={() => setInModifica(null)}>
-          <form
-            id="formCliente"
-            action={async (fd) => {
-              await aggiornaCliente(fd);
-              setInModifica(null);
-            }}
-            style={{ display: "flex", flexDirection: "column", gap: 13 }}
-          >
-            <input type="hidden" name="id" value={inModifica.id} />
-            <div className="row">
-              <div className="field">
-                <label htmlFor="cNome">Nome</label>
-                <input id="cNome" name="nome" type="text" defaultValue={inModifica.nome} />
-              </div>
-              <div className="field">
-                <label htmlFor="cCognome">Cognome</label>
-                <input
-                  id="cCognome"
-                  name="cognome"
-                  type="text"
-                  defaultValue={inModifica.cognome}
-                />
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="cTel">Telefono</label>
-              <input id="cTel" name="telefono" type="tel" defaultValue={inModifica.telefono} />
-              <span className="hint">
-                Anche senza prefisso: viene aggiunto in automatico quello impostato.
-              </span>
-            </div>
-            <div className="field">
-              <label htmlFor="cNote">Nota</label>
-              <input id="cNote" name="note" type="text" defaultValue={inModifica.note} />
-            </div>
-          </form>
-          <footer style={{ display: "flex", gap: 9, paddingTop: 4 }}>
-            <div style={{ flex: 1 }} />
-            <button className="btn" type="button" onClick={() => setInModifica(null)}>
-              Annulla
-            </button>
-            <button className="btn primary" type="submit" form="formCliente">
-              Salva
-            </button>
-          </footer>
-        </Modal>
+        <ModificaCliente
+          cliente={inModifica}
+          conto={contoDi[inModifica.id] ?? null}
+          onChiudi={() => setInModifica(null)}
+        />
       ) : null}
 
       {daEliminare ? (
@@ -176,11 +170,157 @@ export default function ClientiClient({
         >
           <p style={{ margin: 0, color: "var(--muted)" }}>
             Il cliente viene tolto anche da tutti gli allenamenti in cui è inserito.
+            {contoDi[daEliminare.id] ? " Il suo accesso online smette di funzionare." : ""}{" "}
             L&apos;operazione non si annulla.
           </p>
         </Modal>
       ) : null}
     </>
+  );
+}
+
+/* ---------------- campi dell'accesso online ---------------- */
+
+function CampiAccesso({
+  emailIniziale,
+  esistente,
+}: {
+  emailIniziale: string;
+  esistente: boolean;
+}) {
+  const [mostra, setMostra] = useState(false);
+
+  return (
+    <div className="row">
+      <div className="field">
+        <label htmlFor="accEmail">Email</label>
+        <input
+          id="accEmail"
+          name="email"
+          type="email"
+          autoComplete="off"
+          defaultValue={emailIniziale}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="accPass">{esistente ? "Password nuova" : "Password"}</label>
+        <input
+          id="accPass"
+          name="password"
+          type={mostra ? "text" : "password"}
+          minLength={8}
+          autoComplete="new-password"
+          placeholder={esistente ? "lascia vuoto per non cambiarla" : "almeno 8 caratteri"}
+        />
+        <label className="mostra-pass">
+          <input
+            type="checkbox"
+            checked={mostra}
+            onChange={(e) => setMostra(e.target.checked)}
+          />
+          <span>Mostra quello che scrivo</span>
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- modifica, con l'accesso online dentro ---------------- */
+
+function ModificaCliente({
+  cliente,
+  conto,
+  onChiudi,
+}: {
+  cliente: Cliente;
+  conto: Utente | null;
+  onChiudi: () => void;
+}) {
+  const [accesso, setAccesso] = useState(false);
+  const [errore, azione, inCorso] = useActionState(
+    async (stato: string | null, fd: FormData) => {
+      const esito = await aggiornaCliente(stato, fd);
+      if (esito === "ok") {
+        onChiudi();
+        return null;
+      }
+      return esito;
+    },
+    null
+  );
+
+  return (
+    <Modal titolo={`Modifica ${nomeCompleto(cliente)}`} onClose={onChiudi}>
+      <form
+        id="formCliente"
+        action={azione}
+        style={{ display: "flex", flexDirection: "column", gap: 13 }}
+      >
+        <input type="hidden" name="id" value={cliente.id} />
+
+        <div className="row">
+          <div className="field">
+            <label htmlFor="cNome">Nome</label>
+            <input id="cNome" name="nome" type="text" defaultValue={cliente.nome} />
+          </div>
+          <div className="field">
+            <label htmlFor="cCognome">Cognome</label>
+            <input id="cCognome" name="cognome" type="text" defaultValue={cliente.cognome} />
+          </div>
+        </div>
+
+        <div className="field">
+          <label htmlFor="cTel">Telefono</label>
+          <input id="cTel" name="telefono" type="tel" defaultValue={cliente.telefono} />
+        </div>
+
+        <div className="field">
+          <label htmlFor="cNote">Nota</label>
+          <input id="cNote" name="note" type="text" defaultValue={cliente.note} />
+        </div>
+
+        <div className="sezione" style={{ marginTop: 4 }}>
+          Accesso online
+        </div>
+
+        {conto ? (
+          <p className="hint" style={{ margin: 0 }}>
+            Entra già dal link pubblico. Scrivi una password nuova solo se vuoi
+            cambiargliela: lasciando il campo vuoto resta quella che ha.
+          </p>
+        ) : (
+          <label className="riga-scelta">
+            <input
+              type="checkbox"
+              checked={accesso}
+              onChange={(e) => setAccesso(e.target.checked)}
+            />
+            <span>
+              <strong>Creagli l&apos;accesso al link pubblico</strong>
+              <span className="hint" style={{ display: "block" }}>
+                Potrà entrare e prenotarsi da solo. Email e password gliele comunichi tu.
+              </span>
+            </span>
+          </label>
+        )}
+
+        {conto || accesso ? (
+          <CampiAccesso emailIniziale={conto?.email ?? ""} esistente={conto !== null} />
+        ) : null}
+
+        {errore ? <div className="err">{errore}</div> : null}
+      </form>
+
+      <footer style={{ display: "flex", gap: 9, paddingTop: 4, flexWrap: "wrap" }}>
+        <div style={{ flex: 1 }} />
+        <button className="btn" type="button" onClick={onChiudi}>
+          Annulla
+        </button>
+        <button className="btn primary" type="submit" form="formCliente" disabled={inCorso}>
+          {inCorso ? "Salvo…" : "Salva"}
+        </button>
+      </footer>
+    </Modal>
   );
 }
 
@@ -243,31 +383,12 @@ function NuovoCliente({ onChiudi }: { onChiudi: () => void }) {
           <span>
             <strong>Creagli anche l&apos;accesso online</strong>
             <span className="hint" style={{ display: "block" }}>
-              Potrà entrare dal link pubblico e prenotarsi da solo. Comunicagli tu email e
-              password.
+              Potrà entrare dal link pubblico e prenotarsi da solo.
             </span>
           </span>
         </label>
 
-        {conAccesso ? (
-          <div className="row">
-            <div className="field">
-              <label htmlFor="nuovoEmail">Email</label>
-              <input id="nuovoEmail" name="email" type="email" autoComplete="off" />
-            </div>
-            <div className="field">
-              <label htmlFor="nuovoPass">Password</label>
-              <input
-                id="nuovoPass"
-                name="password"
-                type="text"
-                minLength={8}
-                autoComplete="off"
-              />
-              <span className="hint">Almeno 8 caratteri.</span>
-            </div>
-          </div>
-        ) : null}
+        {conAccesso ? <CampiAccesso emailIniziale="" esistente={false} /> : null}
 
         {errore ? <div className="err">{errore}</div> : null}
       </form>
@@ -287,70 +408,5 @@ function NuovoCliente({ onChiudi }: { onChiudi: () => void }) {
         </button>
       </footer>
     </Modal>
-  );
-}
-
-/* ---------------- account creati dal link pubblico ---------------- */
-
-function AccountOnline({ utenti }: { utenti: Utente[] }) {
-  const [nuove, setNuove] = useState<Record<string, string>>({});
-
-  if (!utenti.length) {
-    return (
-      <div className="card" style={{ padding: 14, marginTop: 16 }}>
-        <h2 style={{ fontSize: 16, marginBottom: 6 }}>Account online</h2>
-        <p className="hint" style={{ margin: 0 }}>
-          Nessuno si è ancora registrato dal link pubblico. Quando lo faranno, li trovi
-          qui e da qui puoi assegnare loro una password nuova.
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="card" style={{ padding: 14, marginTop: 16 }}>
-      <h2 style={{ fontSize: 16, marginBottom: 6 }}>Account online ({utenti.length})</h2>
-      <p className="hint" style={{ marginTop: 0, marginBottom: 11 }}>
-        Chi si è registrato dal link pubblico. Non esiste il recupero password via email:
-        se qualcuno la dimentica, gliene assegni una nuova da qui e gliela mandi tu.
-      </p>
-
-      <div className="sendlist">
-        {utenti.map((u) => {
-          const nuova = nuove[u.id];
-          return (
-            <div key={u.id} className="sendrow">
-              <div className="si">
-                <div className="n">
-                  <span>{`${u.nome} ${u.cognome}`.trim()}</span>
-                  {u.clienteId ? <span className="tick neutro">in rubrica</span> : null}
-                </div>
-                <div className="m">
-                  {u.email} · {u.telefono || "numero mancante"}
-                </div>
-                {nuova ? (
-                  <div className="m" style={{ color: "var(--wa)" }}>
-                    Password nuova: <strong>{nuova}</strong> — mandagliela, non la rivedrai
-                    più.
-                  </div>
-                ) : null}
-              </div>
-
-              <form
-                action={async (fd) => {
-                  const generata = await nuovaPasswordUtente(fd);
-                  if (generata) setNuove((p) => ({ ...p, [u.id]: generata }));
-                }}
-              >
-                <input type="hidden" name="id" value={u.id} />
-                <button className="btn sm" type="submit">
-                  Nuova password
-                </button>
-              </form>
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }

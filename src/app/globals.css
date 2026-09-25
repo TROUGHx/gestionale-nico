@@ -160,6 +160,9 @@ a{color:inherit}
 .barra-clienti{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .barra-clienti h2{margin-right:auto}
 .riga-scelta{display:flex;gap:9px;align-items:flex-start;cursor:pointer;padding:10px 11px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);font-size:14px}
+.field label.mostra-pass,.mostra-pass{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12.5px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--faint);padding-top:1px}
+.mostra-pass input{accent-color:var(--accent);width:14px;height:14px;flex:0 0 auto;margin:0}
+.clientcard .ct.conaccesso{color:var(--accent)}
 .riga-scelta input{accent-color:var(--accent);width:16px;height:16px;margin-top:2px;flex:0 0 auto}
 .clientgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 .clientcard{padding:13px 14px;display:flex;flex-direction:column;gap:7px}

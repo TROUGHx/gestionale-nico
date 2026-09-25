@@ -184,9 +184,12 @@ export default function ClientiClient({
 function CampiAccesso({
   emailIniziale,
   esistente,
+  obbligatori = false,
 }: {
   emailIniziale: string;
   esistente: boolean;
+  /** Creando un accesso nuovo servono entrambi: un account a meta' non entra. */
+  obbligatori?: boolean;
 }) {
   const [mostra, setMostra] = useState(false);
 
@@ -199,6 +202,7 @@ function CampiAccesso({
           name="email"
           type="email"
           autoComplete="off"
+          required={obbligatori}
           defaultValue={emailIniziale}
         />
       </div>
@@ -209,6 +213,7 @@ function CampiAccesso({
           name="password"
           type={mostra ? "text" : "password"}
           minLength={8}
+          required={obbligatori}
           autoComplete="new-password"
           placeholder={esistente ? "lascia vuoto per non cambiarla" : "almeno 8 caratteri"}
         />
@@ -305,7 +310,11 @@ function ModificaCliente({
         )}
 
         {conto || accesso ? (
-          <CampiAccesso emailIniziale={conto?.email ?? ""} esistente={conto !== null} />
+          <CampiAccesso
+            emailIniziale={conto?.email ?? ""}
+            esistente={conto !== null}
+            obbligatori={conto === null}
+          />
         ) : null}
 
         {errore ? <div className="err">{errore}</div> : null}
@@ -327,7 +336,9 @@ function ModificaCliente({
 /* ---------------- nuovo cliente, con accesso facoltativo ---------------- */
 
 function NuovoCliente({ onChiudi }: { onChiudi: () => void }) {
-  const [conAccesso, setConAccesso] = useState(false);
+  // Acceso di default: quasi sempre si vuole che la persona possa prenotarsi
+  // da sola. Chi non ha un'email si toglie la spunta.
+  const [conAccesso, setConAccesso] = useState(true);
   const [errore, azione, inCorso] = useActionState(
     async (stato: string | null, fd: FormData) => {
       const esito = await creaCliente(stato, fd);
@@ -383,12 +394,15 @@ function NuovoCliente({ onChiudi }: { onChiudi: () => void }) {
           <span>
             <strong>Creagli anche l&apos;accesso online</strong>
             <span className="hint" style={{ display: "block" }}>
-              Potrà entrare dal link pubblico e prenotarsi da solo.
+              Potrà entrare dal link pubblico e prenotarsi da solo. Togli la spunta solo
+              se non ha un&apos;email.
             </span>
           </span>
         </label>
 
-        {conAccesso ? <CampiAccesso emailIniziale="" esistente={false} /> : null}
+        {conAccesso ? (
+          <CampiAccesso emailIniziale="" esistente={false} obbligatori />
+        ) : null}
 
         {errore ? <div className="err">{errore}</div> : null}
       </form>

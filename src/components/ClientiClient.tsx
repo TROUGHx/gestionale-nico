@@ -50,7 +50,7 @@ export default function ClientiClient({
         </button>
       </div>
 
-      {clienti.length > 4 ? (
+      {clienti.length ? (
         <div className="field" style={{ marginBottom: 14 }}>
           <input
             id="cercaCliente"

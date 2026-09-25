@@ -45,3 +45,18 @@ export const CONFIG_DEFAULT: Config = {
 export function nomeCompleto(c: Pick<Cliente, "nome" | "cognome">) {
   return `${c.nome ?? ""} ${c.cognome ?? ""}`.trim() || "Senza nome";
 }
+
+/**
+ * Nome piu' iniziale del cognome: "Marco R.". Serve dove i nomi stanno in
+ * poco spazio o accanto ad altri, come i blocchi dell'agenda, dove il solo
+ * nome di battesimo non basta a distinguere due persone.
+ */
+export function nomeBreve(c: Pick<Cliente, "nome" | "cognome">) {
+  const n = String(c.nome ?? "").trim();
+  const cog = String(c.cognome ?? "").trim();
+  if (cog) return `${n} ${cog[0].toUpperCase()}.`;
+  // Nessun cognome a parte: se il nome ne contiene gia' uno, si accorcia quello.
+  const pezzi = n.split(/\s+/).filter(Boolean);
+  if (pezzi.length > 1) return `${pezzi[0]} ${pezzi[1][0].toUpperCase()}.`;
+  return n || "Senza nome";
+}

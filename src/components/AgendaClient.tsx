@@ -24,6 +24,7 @@ import {
   type Cliente,
   type Config,
   type Sessione,
+  nomeBreve,
   nomeCompleto,
 } from "@/lib/types";
 
@@ -103,7 +104,7 @@ export default function AgendaClient({
     if (!sess.clienti.length) return "Slot libero";
     const nomi = sess.clienti.map((id) => {
       const c = clienti.find((x) => x.id === id);
-      return c ? c.nome || nomeCompleto(c) : "—";
+      return c ? nomeBreve(c) : "—";
     });
     return nomi.length <= 2 ? nomi.join(", ") : `${nomi[0]} +${nomi.length - 1}`;
   }

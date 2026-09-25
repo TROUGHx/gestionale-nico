@@ -3,6 +3,7 @@ import { env } from "./env";
 import {
   CONFIG_DEFAULT,
   TEMPLATE_DEFAULT,
+  nomeBreve,
   type Cliente,
   type Config,
   type Sessione,
@@ -326,14 +327,7 @@ export async function leggiNomiPerFascia(
   if (!settimane.length) return {};
   const sql = client();
 
-  const accorcia = (nome: string, cognome: string) => {
-    const n = String(nome ?? "").trim();
-    const c = String(cognome ?? "").trim();
-    if (c) return `${n} ${c[0].toUpperCase()}.`;
-    // Nome unico che contiene gia' un cognome: si taglia la seconda parola.
-    const pezzi = n.split(/\s+/);
-    return pezzi.length > 1 ? `${pezzi[0]} ${pezzi[1][0].toUpperCase()}.` : n;
-  };
+  const accorcia = (nome: string, cognome: string) => nomeBreve({ nome, cognome });
 
   const inAgenda = (await sql`
     select s.settimana, s.giorno, s.ora, c.nome, c.cognome

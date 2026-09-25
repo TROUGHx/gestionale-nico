@@ -327,3 +327,10 @@ a{color:inherit}
   .nav a{flex:1 1 0;text-align:center;padding-inline:6px;white-space:normal}
   .weekbar .btn.wa{flex:1 1 100%;justify-content:center}
 }
+
+/* ---------- impalcatura di caricamento ---------- */
+.scheletro-barra{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.scheletro-riga{padding:14px;margin-bottom:10px;display:flex;flex-direction:column;gap:9px}
+.blocco{display:block;border-radius:7px;background:var(--line);opacity:.65;animation:respiro 1.4s ease-in-out infinite}
+@keyframes respiro{0%,100%{opacity:.35}50%{opacity:.7}}
+@media (prefers-reduced-motion:reduce){.blocco{animation:none;opacity:.5}}

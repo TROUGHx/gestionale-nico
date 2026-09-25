@@ -258,6 +258,7 @@ function Pagamenti({
   const [pagamenti, setPagamenti] = useState<Pagamento[]>([]);
   const [inBlocco, setInBlocco] = useState(false);
   const [soloDaPagare, setSoloDaPagare] = useState(true);
+  const [daTogliere, setDaTogliere] = useState<Pagamento | null>(null);
 
   const [errore, azione, inCorso] = useActionState(
     async (stato: string | null, fd: FormData) => {
@@ -311,6 +312,20 @@ function Pagamenti({
     fd.set("cliente", cliente.id);
     fd.set("pagata", v.pagata ? "no" : "si");
     await segnaPagata(fd);
+  }
+
+  /**
+   * Come per le spunte, l'elenco in finestra e' roba sua: va tolto anche da
+   * qui, o il versamento resta a video anche dopo essere sparito dal conto.
+   */
+  async function togli() {
+    const p = daTogliere;
+    if (!p) return;
+    setDaTogliere(null);
+    setPagamenti((prec) => prec.filter((x) => x.id !== p.id));
+    const fd = new FormData();
+    fd.set("id", p.id);
+    await eliminaPagamento(fd);
   }
 
   async function tutte() {
@@ -516,17 +531,47 @@ function Pagamenti({
                       {p.nota ? ` · ${p.nota}` : ""}
                     </div>
                   </div>
-                  <form action={eliminaPagamento}>
-                    <input type="hidden" name="id" value={p.id} />
-                    <button className="btn sm ghost" type="submit" title="Togli">
-                      ✕
-                    </button>
-                  </form>
+                  <button
+                    className="btn sm ghost"
+                    type="button"
+                    title="Togli questo versamento"
+                    onClick={() => setDaTogliere(p)}
+                  >
+                    ✕
+                  </button>
                 </div>
               );
             })}
           </div>
         </>
+      ) : null}
+
+      {daTogliere ? (
+        <Modal
+          titolo="Togliere questo versamento?"
+          onClose={() => setDaTogliere(null)}
+          footer={
+            <>
+              <div className="sp" />
+              <button className="btn" type="button" onClick={() => setDaTogliere(null)}>
+                Annulla
+              </button>
+              <button className="btn danger" type="button" onClick={togli}>
+                Togli
+              </button>
+            </>
+          }
+        >
+          <p style={{ margin: 0 }}>
+            <strong>{inEuro(daTogliere.importo)}</strong> del{" "}
+            {daTogliere.data.split("-").reverse().slice(0, 2).join("/")}
+            {daTogliere.nota ? ` · ${daTogliere.nota}` : ""}
+          </p>
+          <p style={{ margin: 0, color: "var(--muted)" }}>
+            Il saldo di {nomeCompleto(cliente)} risalirà di{" "}
+            {inEuro(daTogliere.importo)}. L&apos;operazione non si annulla.
+          </p>
+        </Modal>
       ) : null}
     </Modal>
   );

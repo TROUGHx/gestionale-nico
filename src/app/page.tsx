@@ -50,11 +50,7 @@ export default async function Pagina({
       ]);
 
     return (
-      <Shell
-        nomePt={config.nomePt}
-        richieste={richieste}
-        amministratore={sessione.amministratore}
-      >
+      <Shell nomePt={config.nomePt} richieste={richieste}>
         <AgendaClient
           lunediIso={iso(lunedi)}
           slug={trainer?.slug ?? ""}

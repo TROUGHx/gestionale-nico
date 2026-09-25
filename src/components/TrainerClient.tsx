@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import Modal from "./Modal";
 import { aggiornaTrainer, creaTrainer } from "@/actions";
@@ -22,6 +23,10 @@ export default function TrainerClient({
 
   return (
     <>
+      <p className="hint" style={{ margin: "0 0 10px" }}>
+        <Link href="/impostazioni">← Impostazioni</Link>
+      </p>
+
       <div className="barra-clienti">
         <h2>Trainer</h2>
         <button className="btn primary" type="button" onClick={() => setNuovo(true)}>

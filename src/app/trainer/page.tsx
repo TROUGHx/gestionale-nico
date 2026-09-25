@@ -21,7 +21,7 @@ export default async function Pagina() {
     ]);
 
     return (
-      <Shell nomePt={config.nomePt} richieste={richieste} amministratore>
+      <Shell nomePt={config.nomePt} richieste={richieste}>
         <TrainerClient
           trainers={trainers}
           riepilogo={riepilogo}

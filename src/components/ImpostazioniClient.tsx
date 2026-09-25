@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { salvaConfig } from "@/actions";
 import { DAYS_S, addGiorni, ddmm, p2 } from "@/lib/date";
@@ -17,11 +18,14 @@ export default function ImpostazioniClient({
   clienti,
   sessioni,
   lunediIso,
+  amministratore = false,
 }: {
   config: Config;
   clienti: Cliente[];
   sessioni: Sessione[];
   lunediIso: string;
+  /** Solo chi amministra vede la strada verso gli altri trainer. */
+  amministratore?: boolean;
 }) {
   const lunedi = new Date(`${lunediIso}T00:00:00`);
   const [bozza, setBozza] = useState<Config>(config);
@@ -213,6 +217,19 @@ export default function ImpostazioniClient({
         </div>
       ) : null}
 
+      {amministratore ? (
+        <div className="card" style={{ padding: 14, marginTop: 14 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 4 }}>Gli altri trainer</h2>
+          <p className="hint" style={{ marginTop: 0, marginBottom: 11 }}>
+            Ogni trainer ha i suoi clienti, la sua agenda, i suoi conti e il suo link
+            pubblico: nessuno vede i dati di un altro. Da qui crei i loro accessi e, se
+            serve, cambi una password dimenticata.
+          </p>
+          <Link className="btn" href="/trainer">
+            Gestisci i trainer
+          </Link>
+        </div>
+      ) : null}
     </>
   );
 }

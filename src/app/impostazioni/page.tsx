@@ -27,16 +27,13 @@ export default async function Pagina() {
     ]);
 
     return (
-      <Shell
-        nomePt={config.nomePt}
-        richieste={richieste}
-        amministratore={sessione.amministratore}
-      >
+      <Shell nomePt={config.nomePt} richieste={richieste}>
         <ImpostazioniClient
           config={config}
           clienti={clienti}
           sessioni={sessioni}
           lunediIso={iso(lunedi)}
+          amministratore={sessione.amministratore}
         />
       </Shell>
     );

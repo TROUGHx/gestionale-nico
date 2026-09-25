@@ -62,16 +62,48 @@ export async function esci() {
 
 /* ---------------- clienti ---------------- */
 
-export async function creaCliente(form: FormData) {
+/**
+ * Crea la scheda in rubrica e, se sono state compilate email e password, anche
+ * l'account con cui la persona entra dal link pubblico. I due campi sono
+ * facoltativi: chi non li usa ottiene una scheda come prima.
+ */
+export async function creaCliente(_stato: string | null, form: FormData): Promise<string> {
   const nome = testo(form.get("nome"), 80);
   const cognome = testo(form.get("cognome"), 80);
-  if (!nome && !cognome) return;
+  if (!nome && !cognome) return "Serve almeno il nome.";
 
-  await sql()`
+  const telefono = testo(form.get("telefono"), 40);
+  const email = emailNormalizzata(String(form.get("email") ?? ""));
+  const password = String(form.get("password") ?? "");
+
+  // O tutti e due, o nessuno dei due: un account a metà non servirebbe.
+  if (email && !password) return "Per creare l'accesso serve anche una password.";
+  if (password && !email) return "Per creare l'accesso serve anche l'email.";
+  if (email && !emailValida(email)) return "Controlla l'indirizzo email.";
+  if (password && password.length < 8) return "La password deve avere almeno 8 caratteri.";
+
+  const db = sql();
+  if (email) {
+    const gia = (await db`select id from utenti where email = ${email}`) as { id: string }[];
+    if (gia.length) return "Esiste già un account con questa email.";
+  }
+
+  const cid = id();
+  await db`
     insert into clienti (id, nome, cognome, telefono, note)
-    values (${id()}, ${nome}, ${cognome}, ${testo(form.get("telefono"), 40)}, ${testo(form.get("note"))})
+    values (${cid}, ${nome}, ${cognome}, ${telefono}, ${testo(form.get("note"))})
   `;
+
+  if (email) {
+    await db`
+      insert into utenti (id, nome, cognome, email, telefono, impronta, cliente_id)
+      values (${id()}, ${nome}, ${cognome}, ${email}, ${telefono},
+              ${await improntaPassword(password)}, ${cid})
+    `;
+  }
+
   revalidatePath("/", "layout");
+  return "ok";
 }
 
 export async function aggiornaCliente(form: FormData) {
@@ -108,11 +140,35 @@ export async function salvaSessione(form: FormData) {
   const ora = /^\d{2}:\d{2}$/.test(String(form.get("ora"))) ? String(form.get("ora")) : "18:00";
   const durata = Math.min(240, Math.max(15, Number(form.get("durata") ?? 60)));
   const note = testo(form.get("note"));
-  const clienti = form
+  // Le voci che iniziano per "u:" sono account registrati dal link che non
+  // hanno ancora una scheda in rubrica: gliela si crea qui e la si collega.
+  const scelti = form
     .getAll("clienti")
     .map((v) => String(v))
     .filter(Boolean)
     .slice(0, 40);
+
+  const clienti: string[] = [];
+  for (const voce of scelti) {
+    if (!voce.startsWith("u:")) {
+      clienti.push(voce);
+      continue;
+    }
+    const uid = voce.slice(2);
+    const righe = (await sql()`
+      select nome, cognome, telefono from utenti where id = ${uid}
+    `) as { nome: string; cognome: string; telefono: string }[];
+    if (!righe.length) continue;
+
+    const cid = await trovaOCreaCliente({
+      nome: righe[0].nome,
+      cognome: righe[0].cognome,
+      telefono: righe[0].telefono,
+      note: "Registrato dal link pubblico",
+    });
+    await sql()`update utenti set cliente_id = ${cid} where id = ${uid}`;
+    clienti.push(cid);
+  }
 
   const sid = testo(form.get("id"), 40) || id();
   const data = iso(addGiorni(lunedi, giorno));
@@ -333,6 +389,38 @@ export async function eliminaDisponibilita(form: FormData) {
 /* ---------------- prenotazioni ---------------- */
 
 /**
+ * Trova la scheda in rubrica con lo stesso numero, oppure la crea. Serve sia
+ * quando si accetta una prenotazione sia quando il trainer mette in agenda un
+ * utente registrato che non ha ancora una scheda.
+ */
+async function trovaOCreaCliente(dati: {
+  nome: string;
+  cognome?: string;
+  telefono: string;
+  note: string;
+}) {
+  const db = sql();
+  const solocifre = dati.telefono.replace(/\D/g, "");
+
+  if (solocifre) {
+    const trovati = (await db`
+      select id from clienti
+      where regexp_replace(telefono, '[^0-9]', '', 'g') = ${solocifre}
+      limit 1
+    `) as { id: string }[];
+    if (trovati.length) return trovati[0].id;
+  }
+
+  const cid = id();
+  await db`
+    insert into clienti (id, nome, cognome, telefono, note)
+    values (${cid}, ${dati.nome}, ${dati.cognome ?? ""}, ${dati.telefono}, ${dati.note})
+  `;
+  return cid;
+}
+
+
+/**
  * Porta una prenotazione dentro l'agenda: trova o crea la scheda cliente,
  * trova o crea la seduta a quel giorno e a quell'ora, iscrive la persona.
  * La usano sia l'accettazione manuale sia la conferma automatica, cosi' i due
@@ -349,26 +437,11 @@ async function confermaInAgenda(p: {
   utenteId: string;
 }) {
   const db = sql();
-  const solocifre = p.telefono.replace(/\D/g, "");
-
-  // Cliente gia' in rubrica con lo stesso numero? Si riusa, senza doppioni.
-  let clienteId = "";
-  if (solocifre) {
-    const trovati = (await db`
-      select id from clienti
-      where regexp_replace(telefono, '[^0-9]', '', 'g') = ${solocifre}
-      limit 1
-    `) as { id: string }[];
-    if (trovati.length) clienteId = trovati[0].id;
-  }
-  if (!clienteId) {
-    clienteId = id();
-    await db`
-      insert into clienti (id, nome, cognome, telefono, note)
-      values (${clienteId}, ${p.nome}, '', ${p.telefono},
-              ${p.note ? `Dal link pubblico: ${p.note}` : "Arrivato dal link pubblico"})
-    `;
-  }
+  const clienteId = await trovaOCreaCliente({
+    nome: p.nome,
+    telefono: p.telefono,
+    note: p.note ? `Dal link pubblico: ${p.note}` : "Arrivato dal link pubblico",
+  });
 
   const lunedi = lunediDaChiave(p.settimana);
   if (!lunedi) return;

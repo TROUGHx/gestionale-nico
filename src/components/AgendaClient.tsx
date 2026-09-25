@@ -7,7 +7,7 @@ import InvioModal from "./InvioModal";
 import DisponibilitaSettimana from "./DisponibilitaSettimana";
 import { improntaOrari } from "@/lib/messaggio";
 import { caricaEsempio, eliminaSessione, salvaSessione } from "@/actions";
-import type { Disponibilita, Invio, Iscritto } from "@/lib/db";
+import type { Disponibilita, Invio, Iscritto, Utente } from "@/lib/db";
 import {
   DAYS,
   DAYS_S,
@@ -40,6 +40,7 @@ export default function AgendaClient({
   invii,
   fasce,
   iscritti,
+  senzaScheda,
 }: {
   lunediIso: string;
   settimana: string;
@@ -49,6 +50,8 @@ export default function AgendaClient({
   invii: Record<string, Invio>;
   fasce: Disponibilita[];
   iscritti: Record<string, Iscritto[]>;
+  /** Registrati dal link che non hanno ancora una scheda in rubrica. */
+  senzaScheda: Utente[];
 }) {
   const lunedi = useMemo(() => new Date(`${lunediIso}T00:00:00`), [lunediIso]);
   const [bozza, setBozza] = useState<Bozza | null>(null);
@@ -327,6 +330,7 @@ export default function AgendaClient({
         <EditorSessione
           bozza={bozza}
           clienti={clienti}
+          senzaScheda={senzaScheda}
           lunedi={lunedi}
           settimana={settimana}
           onClose={() => setBozza(null)}
@@ -375,12 +379,14 @@ export default function AgendaClient({
 function EditorSessione({
   bozza,
   clienti,
+  senzaScheda,
   lunedi,
   settimana,
   onClose,
 }: {
   bozza: Bozza;
   clienti: Cliente[];
+  senzaScheda: Utente[];
   lunedi: Date;
   settimana: string;
   onClose: () => void;
@@ -391,8 +397,10 @@ function EditorSessione({
   const [salvando, setSalvando] = useState(false);
   const [confermaElimina, setConfermaElimina] = useState(false);
 
-  const filtrati = clienti.filter((c) =>
-    nomeCompleto(c).toLowerCase().includes(cerca.trim().toLowerCase())
+  const q = cerca.trim().toLowerCase();
+  const filtrati = clienti.filter((c) => nomeCompleto(c).toLowerCase().includes(q));
+  const registrati = senzaScheda.filter((u) =>
+    `${u.nome} ${u.cognome} ${u.email}`.toLowerCase().includes(q)
   );
 
   return (
@@ -457,31 +465,60 @@ function EditorSessione({
             onChange={(e) => setCerca(e.target.value)}
           />
           <div className="picker">
-            {filtrati.length === 0 ? (
+            {filtrati.length === 0 && registrati.length === 0 ? (
               <div style={{ padding: 11, color: "var(--faint)", fontSize: 13.5 }}>
-                Nessun cliente trovato.
+                Nessuno trovato.
               </div>
-            ) : (
-              filtrati.map((c) => (
-                <label key={c.id} htmlFor={`pk_${c.id}`}>
+            ) : null}
+
+            {filtrati.map((c) => (
+              <label key={c.id} htmlFor={`pk_${c.id}`}>
+                <input
+                  id={`pk_${c.id}`}
+                  type="checkbox"
+                  checked={scelti.includes(c.id)}
+                  onChange={(e) =>
+                    setScelti((prev) =>
+                      e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id)
+                    )
+                  }
+                />
+                <span>{nomeCompleto(c)}</span>
+                <span className="ph">{c.telefono || "nessun numero"}</span>
+              </label>
+            ))}
+
+            {registrati.length ? (
+              <div className="gruppo">
+                Registrati dal link, non ancora in rubrica
+              </div>
+            ) : null}
+
+            {registrati.map((u) => {
+              const valore = `u:${u.id}`;
+              return (
+                <label key={u.id} htmlFor={`pk_${u.id}`}>
                   <input
-                    id={`pk_${c.id}`}
+                    id={`pk_${u.id}`}
                     type="checkbox"
-                    checked={scelti.includes(c.id)}
+                    checked={scelti.includes(valore)}
                     onChange={(e) =>
                       setScelti((prev) =>
-                        e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id)
+                        e.target.checked ? [...prev, valore] : prev.filter((x) => x !== valore)
                       )
                     }
                   />
-                  <span>{nomeCompleto(c)}</span>
-                  <span className="ph">{c.telefono || "nessun numero"}</span>
+                  <span>{`${u.nome} ${u.cognome}`.trim()}</span>
+                  <span className="ph">{u.telefono || u.email}</span>
                 </label>
-              ))
-            )}
+              );
+            })}
           </div>
           <span className="hint">
             {scelti.length} selezionat{scelti.length === 1 ? "o" : "i"}
+            {scelti.some((x) => x.startsWith("u:"))
+              ? " — a chi arriva dal link viene creata la scheda al salvataggio."
+              : ""}
           </span>
         </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useActionState, useState } from "react";
 import Modal from "./Modal";
 import {
   aggiornaCliente,
@@ -25,49 +25,18 @@ export default function ClientiClient({
 }) {
   const [inModifica, setInModifica] = useState<Cliente | null>(null);
   const [daEliminare, setDaEliminare] = useState<Cliente | null>(null);
-  const form = useRef<HTMLFormElement>(null);
+  const [nuovo, setNuovo] = useState(false);
 
   return (
     <>
-      <form
-        ref={form}
-        className="card addform"
-        action={async (fd) => {
-          await creaCliente(fd);
-          form.current?.reset();
-          (form.current?.elements.namedItem("nome") as HTMLInputElement | null)?.focus();
-        }}
-      >
-        <h2 style={{ fontSize: 16 }}>Nuovo cliente</h2>
-        <div className="row">
-          <div className="field">
-            <label htmlFor="nuovoNome">Nome</label>
-            <input id="nuovoNome" name="nome" type="text" placeholder="Nome" />
-          </div>
-          <div className="field">
-            <label htmlFor="nuovoCognome">Cognome</label>
-            <input id="nuovoCognome" name="cognome" type="text" placeholder="Cognome" />
-          </div>
-          <div className="field">
-            <label htmlFor="nuovoTel">Telefono</label>
-            <input id="nuovoTel" name="telefono" type="tel" placeholder="333 1234567" />
-          </div>
-        </div>
-        <div className="field">
-          <label htmlFor="nuovoNote">Nota</label>
-          <input
-            id="nuovoNote"
-            name="note"
-            type="text"
-            placeholder="Obiettivo, infortuni, abbonamento…"
-          />
-        </div>
-        <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-          <button className="btn primary" type="submit">
-            Aggiungi cliente
-          </button>
-        </div>
-      </form>
+      <div className="barra-clienti">
+        <h2 style={{ fontSize: 16 }}>
+          Clienti{clienti.length ? ` (${clienti.length})` : ""}
+        </h2>
+        <button className="btn primary" type="button" onClick={() => setNuovo(true)}>
+          Nuovo cliente
+        </button>
+      </div>
 
       {clienti.length === 0 ? (
         <div className="card empty">
@@ -76,12 +45,22 @@ export default function ClientiClient({
             Il telefono serve per l&apos;invio su WhatsApp: senza numero il messaggio si può
             solo copiare.
           </p>
-          <form action={caricaEsempio}>
-            <input type="hidden" name="settimana" value={settimana} />
-            <button className="btn" type="submit">
-              Carica dati di esempio
+          <div className="row" style={{ justifyContent: "center", gap: 9 }}>
+            <button
+              className="btn primary"
+              type="button"
+              style={{ flex: "0 0 auto" }}
+              onClick={() => setNuovo(true)}
+            >
+              Aggiungi il primo cliente
             </button>
-          </form>
+            <form action={caricaEsempio} style={{ flex: "0 0 auto" }}>
+              <input type="hidden" name="settimana" value={settimana} />
+              <button className="btn" type="submit">
+                Carica dati di esempio
+              </button>
+            </form>
+          </div>
         </div>
       ) : (
         <div className="clientgrid">
@@ -116,6 +95,8 @@ export default function ClientiClient({
           })}
         </div>
       )}
+
+      {nuovo ? <NuovoCliente onChiudi={() => setNuovo(false)} /> : null}
 
       <AccountOnline utenti={utenti} />
 
@@ -200,6 +181,112 @@ export default function ClientiClient({
         </Modal>
       ) : null}
     </>
+  );
+}
+
+/* ---------------- nuovo cliente, con accesso facoltativo ---------------- */
+
+function NuovoCliente({ onChiudi }: { onChiudi: () => void }) {
+  const [conAccesso, setConAccesso] = useState(false);
+  const [errore, azione, inCorso] = useActionState(
+    async (stato: string | null, fd: FormData) => {
+      const esito = await creaCliente(stato, fd);
+      if (esito === "ok") {
+        onChiudi();
+        return null;
+      }
+      return esito;
+    },
+    null
+  );
+
+  return (
+    <Modal titolo="Nuovo cliente" onClose={onChiudi}>
+      <form
+        id="formNuovoCliente"
+        action={azione}
+        style={{ display: "flex", flexDirection: "column", gap: 13 }}
+      >
+        <div className="row">
+          <div className="field">
+            <label htmlFor="nuovoNome">Nome</label>
+            <input id="nuovoNome" name="nome" type="text" autoFocus />
+          </div>
+          <div className="field">
+            <label htmlFor="nuovoCognome">Cognome</label>
+            <input id="nuovoCognome" name="cognome" type="text" />
+          </div>
+        </div>
+
+        <div className="field">
+          <label htmlFor="nuovoTel">Telefono</label>
+          <input id="nuovoTel" name="telefono" type="tel" placeholder="333 1234567" />
+          <span className="hint">Serve per mandargli gli orari su WhatsApp.</span>
+        </div>
+
+        <div className="field">
+          <label htmlFor="nuovoNote">Nota</label>
+          <input
+            id="nuovoNote"
+            name="note"
+            type="text"
+            placeholder="Obiettivo, infortuni, abbonamento…"
+          />
+        </div>
+
+        <label className="riga-scelta">
+          <input
+            type="checkbox"
+            checked={conAccesso}
+            onChange={(e) => setConAccesso(e.target.checked)}
+          />
+          <span>
+            <strong>Creagli anche l&apos;accesso online</strong>
+            <span className="hint" style={{ display: "block" }}>
+              Potrà entrare dal link pubblico e prenotarsi da solo. Comunicagli tu email e
+              password.
+            </span>
+          </span>
+        </label>
+
+        {conAccesso ? (
+          <div className="row">
+            <div className="field">
+              <label htmlFor="nuovoEmail">Email</label>
+              <input id="nuovoEmail" name="email" type="email" autoComplete="off" />
+            </div>
+            <div className="field">
+              <label htmlFor="nuovoPass">Password</label>
+              <input
+                id="nuovoPass"
+                name="password"
+                type="text"
+                minLength={8}
+                autoComplete="off"
+              />
+              <span className="hint">Almeno 8 caratteri.</span>
+            </div>
+          </div>
+        ) : null}
+
+        {errore ? <div className="err">{errore}</div> : null}
+      </form>
+
+      <footer style={{ display: "flex", gap: 9, paddingTop: 4, flexWrap: "wrap" }}>
+        <div style={{ flex: 1 }} />
+        <button className="btn" type="button" onClick={onChiudi}>
+          Annulla
+        </button>
+        <button
+          className="btn primary"
+          type="submit"
+          form="formNuovoCliente"
+          disabled={inCorso}
+        >
+          {inCorso ? "Salvo…" : "Aggiungi"}
+        </button>
+      </footer>
+    </Modal>
   );
 }
 

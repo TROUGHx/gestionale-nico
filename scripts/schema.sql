@@ -44,3 +44,27 @@ create table if not exists config (
   ora_fine   int  not null default 22,
   template   text not null default ''
 );
+
+-- Sedute doppie nello stesso giorno e alla stessa ora: le persone confluiscono
+-- nella piu' vecchia e le altre righe spariscono. Rieseguibile: dopo la prima
+-- volta non trova piu' nulla da unire.
+with principale as (
+  select settimana, giorno, ora, min(id) as tenuta
+  from sessioni group by settimana, giorno, ora
+)
+insert into sessione_clienti (sessione_id, cliente_id)
+select p.tenuta, sc.cliente_id
+from sessione_clienti sc
+join sessioni s on s.id = sc.sessione_id
+join principale p on p.settimana = s.settimana and p.giorno = s.giorno and p.ora = s.ora
+where s.id <> p.tenuta
+on conflict do nothing;
+
+with principale as (
+  select settimana, giorno, ora, min(id) as tenuta
+  from sessioni group by settimana, giorno, ora
+)
+delete from sessioni s
+using principale p
+where p.settimana = s.settimana and p.giorno = s.giorno and p.ora = s.ora
+  and s.id <> p.tenuta;

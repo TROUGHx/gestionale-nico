@@ -114,8 +114,27 @@ export async function salvaSessione(form: FormData) {
       settimana = excluded.settimana, data = excluded.data, giorno = excluded.giorno,
       ora = excluded.ora, durata = excluded.durata, note = excluded.note
   `;
+
+  // Stesso giorno e stessa ora: invece di lasciare due righe affiancate in
+  // agenda, le persone confluiscono in un'unica seduta. Quella appena
+  // salvata sopravvive con la sua durata e la sua nota, e assorbe le altre.
+  const gemelle = (await db`
+    select id from sessioni
+    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and id <> ${sid}
+  `) as { id: string }[];
+
+  const assorbiti = new Set(clienti);
+  for (const g of gemelle) {
+    const dentro = (await db`
+      select cliente_id from sessione_clienti where sessione_id = ${g.id}
+    `) as { cliente_id: string }[];
+    for (const r of dentro) assorbiti.add(r.cliente_id);
+    // La cascata su sessione_clienti pulisce da sé le iscrizioni.
+    await db`delete from sessioni where id = ${g.id}`;
+  }
+
   await db`delete from sessione_clienti where sessione_id = ${sid}`;
-  for (const cid of clienti) {
+  for (const cid of assorbiti) {
     await db`
       insert into sessione_clienti (sessione_id, cliente_id)
       values (${sid}, ${cid})

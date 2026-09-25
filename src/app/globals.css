@@ -235,6 +235,28 @@ a{color:inherit}
 .tick.neutro{color:var(--accent-ink);background:var(--accent-soft)}
 .tick.attesa{color:var(--warn);background:var(--warn-soft)}
 
+/* ---------- campi su telefono ---------- */
+/* Safari su iPhone ingrandisce da solo la pagina quando si tocca un campo il
+   cui testo sta sotto i 16px, e poi non la rimpicciolisce piu': e' questo a
+   far trovare l'app gia' zoomata in certe schermate. Portando i campi a 16px
+   il motivo sparisce del tutto. */
+@media (max-width:860px){
+  .field input,
+  .field select,
+  .field textarea,
+  input[type="search"],
+  input[type="text"],
+  input[type="tel"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  select,
+  textarea{
+    font-size:16px;
+  }
+  .field textarea{font-size:16px;line-height:1.5}
+}
+
 /* ---------- tasti a scelta multipla (giorni, schede) ---------- */
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{

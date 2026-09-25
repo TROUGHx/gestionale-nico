@@ -597,7 +597,6 @@ function EditorSessione({
             type="text"
             defaultValue={bozza.note ?? ""}
             placeholder="es. richiamo spalla, portare fascia"
-            style={{ fontFamily: "var(--font-b)", fontSize: 15 }}
           />
         </div>
       </form>

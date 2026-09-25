@@ -6,6 +6,7 @@ import { DAYS_S, addGiorni, ddmm, p2 } from "@/lib/date";
 import { componiMessaggio, destinatariSettimana } from "@/lib/messaggio";
 import {
   TEMPLATE_DEFAULT,
+  inEuro,
   type Cliente,
   type Config,
   type Sessione,
@@ -26,6 +27,9 @@ export default function ImpostazioniClient({
   const [bozza, setBozza] = useState<Config>(config);
   const [salvato, setSalvato] = useState(false);
   const [vediAnteprima, setVediAnteprima] = useState(false);
+  const [prezzoTesto, setPrezzoTesto] = useState(
+    inEuro(config.prezzoDefault).replace(" €", "")
+  );
 
   const ore: number[] = [];
   for (let h = 5; h <= 23; h++) ore.push(h);
@@ -115,6 +119,26 @@ export default function ImpostazioniClient({
               ))}
             </select>
           </div>
+        </div>
+
+        <div className="field">
+          <label htmlFor="cfgPrezzo">Tariffa di un allenamento</label>
+          <input
+            id="cfgPrezzo"
+            name="prezzoDefault"
+            type="text"
+            inputMode="decimal"
+            value={prezzoTesto}
+            onChange={(e) => {
+              setPrezzoTesto(e.target.value);
+              setSalvato(false);
+            }}
+          />
+          <span className="hint">
+            In euro. Vale per chi non ha una tariffa sua: quella si mette sulla scheda del
+            singolo cliente. Cambiandola, gli allenamenti già fatti restano al prezzo di
+            allora.
+          </span>
         </div>
 
         <div className="field">

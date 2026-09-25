@@ -35,11 +35,29 @@ if (!process.env.DATABASE_URL) {
 const sql = neon(process.env.DATABASE_URL);
 const schema = await readFile(new URL("./schema.sql", import.meta.url), "utf8");
 
-// Il driver serverless accetta una istruzione per volta: spezzo sui punti e virgola.
-const istruzioni = schema
+/**
+ * Il driver accetta una istruzione per volta, quindi il file va spezzato sui
+ * punti e virgola. Prima pero' vanno tolti i commenti: un punto e virgola
+ * dentro un commento spezzerebbe l'istruzione a meta'.
+ */
+function senzaCommenti(sql) {
+  return sql
+    .split("\n")
+    .map((riga) => {
+      const i = riga.indexOf("--");
+      if (i < 0) return riga;
+      // Un -- dentro una stringa non e' un commento: si guarda se gli apici
+      // che lo precedono sono in numero pari.
+      const apici = (riga.slice(0, i).match(/'/g) ?? []).length;
+      return apici % 2 === 0 ? riga.slice(0, i) : riga;
+    })
+    .join("\n");
+}
+
+const istruzioni = senzaCommenti(schema)
   .split(";")
   .map((s) => s.trim())
-  .filter((s) => s && !s.split("\n").every((r) => r.trim().startsWith("--")));
+  .filter(Boolean);
 
 // Il driver espone solo il tag di template, non un metodo query(): per una
 // istruzione fissa costruisco a mano l'array di stringhe che il tag si aspetta.

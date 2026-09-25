@@ -16,7 +16,7 @@ import {
   utenteDalToken,
 } from "@/lib/utenti";
 import { addGiorni, chiaveSettimana, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
-import { type Config } from "@/lib/types";
+import { type Config, inCentesimi } from "@/lib/types";
 
 /** Come in lib/db: una colonna date torna come Date a mezzanotte locale. */
 function soloDataLocale(v: unknown): string {
@@ -26,6 +26,16 @@ function soloDataLocale(v: unknown): string {
     return `${v.getFullYear()}-${m < 10 ? "0" : ""}${m}-${g < 10 ? "0" : ""}${g}`;
   }
   return String(v).slice(0, 10);
+}
+
+/** La tariffa da congelare su un'iscrizione: quella del cliente, o quella predefinita. */
+async function tariffaDi(clienteId: string): Promise<number> {
+  const db = sql();
+  const righe = (await db`
+    select coalesce(c.prezzo, (select prezzo_default from config where id = 1), 3000)::int as p
+    from clienti c where c.id = ${clienteId}
+  `) as { p: number }[];
+  return righe[0]?.p ?? 3000;
 }
 
 function id() {
@@ -99,8 +109,9 @@ export async function creaCliente(_stato: string | null, form: FormData): Promis
 
   const cid = id();
   await db`
-    insert into clienti (id, nome, cognome, telefono, note)
-    values (${cid}, ${nome}, ${cognome}, ${telefono}, ${testo(form.get("note"))})
+    insert into clienti (id, nome, cognome, telefono, note, prezzo)
+    values (${cid}, ${nome}, ${cognome}, ${telefono}, ${testo(form.get("note"))},
+            ${inCentesimi(String(form.get("prezzo") ?? ""))})
   `;
 
   if (email) {
@@ -155,7 +166,8 @@ export async function aggiornaCliente(
   await db`
     update clienti
     set nome = ${nome}, cognome = ${cognome}, telefono = ${telefono},
-        note = ${testo(form.get("note"))}
+        note = ${testo(form.get("note"))},
+        prezzo = ${inCentesimi(String(form.get("prezzo") ?? ""))}
     where id = ${cid}
   `;
 
@@ -264,8 +276,8 @@ export async function salvaSessione(form: FormData) {
   await db`delete from sessione_clienti where sessione_id = ${sid}`;
   for (const cid of assorbiti) {
     await db`
-      insert into sessione_clienti (sessione_id, cliente_id)
-      values (${sid}, ${cid})
+      insert into sessione_clienti (sessione_id, cliente_id, prezzo)
+      values (${sid}, ${cid}, ${await tariffaDi(cid)})
       on conflict do nothing
     `;
   }
@@ -301,19 +313,20 @@ export async function salvaConfig(form: FormData) {
     template: String(form.get("template") ?? "").slice(0, 2000),
     autoConferma: form.get("autoConferma") === "on",
     oreDisdetta: Math.min(168, Math.max(0, Number(form.get("oreDisdetta") ?? 12))),
+    prezzoDefault: inCentesimi(String(form.get("prezzoDefault") ?? "")) ?? 3000,
   };
   if (cfg.oraFine <= cfg.oraInizio) cfg.oraFine = cfg.oraInizio + 1;
 
   await sql()`
     insert into config (id, nome_pt, prefisso, ora_inizio, ora_fine, template,
-                        auto_conferma, ore_disdetta)
+                        auto_conferma, ore_disdetta, prezzo_default)
     values (1, ${cfg.nomePt}, ${cfg.prefisso}, ${cfg.oraInizio}, ${cfg.oraFine},
-            ${cfg.template}, ${cfg.autoConferma}, ${cfg.oreDisdetta})
+            ${cfg.template}, ${cfg.autoConferma}, ${cfg.oreDisdetta}, ${cfg.prezzoDefault})
     on conflict (id) do update set
       nome_pt = excluded.nome_pt, prefisso = excluded.prefisso,
       ora_inizio = excluded.ora_inizio, ora_fine = excluded.ora_fine,
       template = excluded.template, auto_conferma = excluded.auto_conferma,
-      ore_disdetta = excluded.ore_disdetta
+      ore_disdetta = excluded.ore_disdetta, prezzo_default = excluded.prezzo_default
   `;
   revalidatePath("/", "layout");
 }
@@ -355,7 +368,10 @@ export async function caricaEsempio(form: FormData) {
               ${s.ora}, ${s.durata}, ${s.note})
     `;
     for (const cid of s.clienti) {
-      await db`insert into sessione_clienti (sessione_id, cliente_id) values (${sid}, ${cid})`;
+      await db`
+        insert into sessione_clienti (sessione_id, cliente_id, prezzo)
+        values (${sid}, ${cid}, ${await tariffaDi(cid)})
+      `;
     }
   }
   revalidatePath("/", "layout");
@@ -537,8 +553,8 @@ async function confermaInAgenda(p: {
     `;
   }
   await db`
-    insert into sessione_clienti (sessione_id, cliente_id)
-    values (${sessioneId}, ${clienteId})
+    insert into sessione_clienti (sessione_id, cliente_id, prezzo)
+    values (${sessioneId}, ${clienteId}, ${await tariffaDi(clienteId)})
     on conflict do nothing
   `;
 
@@ -974,4 +990,33 @@ export async function disdiciAllenamento(
 
   revalidatePath("/", "layout");
   return "ok";
+}
+
+/* ---------------- pagamenti ---------------- */
+
+export async function registraPagamento(
+  _stato: string | null,
+  form: FormData
+): Promise<string> {
+  const cid = testo(form.get("cliente"), 40);
+  const importo = inCentesimi(String(form.get("importo") ?? ""));
+  if (!cid) return "Cliente non trovato.";
+  if (importo == null || importo <= 0) return "Scrivi quanto ha pagato.";
+
+  const giorno = String(form.get("data") ?? "");
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(giorno) ? giorno : iso(new Date());
+
+  await sql()`
+    insert into pagamenti (id, cliente_id, importo, data, nota)
+    values (${id()}, ${cid}, ${importo}, ${data}, ${testo(form.get("nota"), 120)})
+  `;
+  revalidatePath("/", "layout");
+  return "ok";
+}
+
+export async function eliminaPagamento(form: FormData) {
+  const pid = testo(form.get("id"), 40);
+  if (!pid) return;
+  await sql()`delete from pagamenti where id = ${pid}`;
+  revalidatePath("/", "layout");
 }

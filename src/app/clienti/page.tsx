@@ -5,6 +5,7 @@ import {
   contaRichieste,
   leggiClienti,
   leggiConfig,
+  leggiConti,
   leggiPresenze,
   leggiSessioni,
   leggiUtenti,
@@ -17,14 +18,16 @@ export default async function Pagina() {
   const settimana = chiaveSettimana(lunediDi(new Date()));
 
   try {
-    const [clienti, sessioni, config, richieste, utenti, presenze] = await Promise.all([
+    const [clienti, sessioni, config, richieste, utenti, presenze, conti] =
+      await Promise.all([
       leggiClienti(),
       leggiSessioni(settimana),
       leggiConfig(),
       contaRichieste(),
       leggiUtenti(),
       leggiPresenze(),
-    ]);
+      leggiConti(),
+      ]);
 
     // Quante sedute ha ciascuno nella settimana in corso.
     const sedute: Record<string, number> = {};
@@ -40,6 +43,8 @@ export default async function Pagina() {
           settimana={settimana}
           utenti={utenti}
           presenze={presenze}
+          conti={conti}
+          prezzoDefault={config.prezzoDefault}
         />
       </Shell>
     );

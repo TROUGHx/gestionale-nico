@@ -38,7 +38,7 @@ function soloData(v: unknown): string {
 export async function leggiClienti(): Promise<Cliente[]> {
   const sql = client();
   const righe = (await sql`
-    select id, nome, cognome, telefono, note
+    select id, nome, cognome, telefono, note, prezzo
     from clienti
     order by lower(trim(nome || ' ' || cognome))
   `) as Record<string, unknown>[];
@@ -48,6 +48,7 @@ export async function leggiClienti(): Promise<Cliente[]> {
     cognome: String(r.cognome ?? ""),
     telefono: String(r.telefono ?? ""),
     note: String(r.note ?? ""),
+    prezzo: r.prezzo == null ? null : Number(r.prezzo),
   }));
 }
 
@@ -82,7 +83,8 @@ export async function leggiSessioni(settimana: string): Promise<Sessione[]> {
 export async function leggiConfig(): Promise<Config> {
   const sql = client();
   const righe = (await sql`
-    select nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma, ore_disdetta
+    select nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma,
+           ore_disdetta, prezzo_default
     from config where id = 1
   `) as Record<string, unknown>[];
 
@@ -96,6 +98,7 @@ export async function leggiConfig(): Promise<Config> {
     template: String(r.template || TEMPLATE_DEFAULT),
     autoConferma: r.auto_conferma === true,
     oreDisdetta: Number(r.ore_disdetta ?? 12),
+    prezzoDefault: Number(r.prezzo_default ?? 3000),
   };
 }
 
@@ -548,4 +551,71 @@ export async function leggiPresenze(): Promise<Record<string, Presenze>> {
     };
   }
   return out;
+}
+
+export type Pagamento = {
+  id: string;
+  clienteId: string;
+  importo: number;
+  data: string;
+  nota: string;
+};
+
+export type Conto = {
+  /** Somma degli allenamenti gia' fatti, in centesimi. */
+  dovuto: number;
+  /** Somma dei pagamenti ricevuti, in centesimi. */
+  pagato: number;
+  /** Positivo = deve dare, negativo = ha credito. */
+  saldo: number;
+};
+
+/**
+ * Il conto di ogni cliente: quanto hanno prodotto gli allenamenti gia' fatti
+ * meno quanto ha pagato. Un solo meccanismo copre chi paga ogni volta (saldo
+ * sempre a zero), chi paga ogni tanto (saldo a debito) e chi paga in anticipo
+ * (saldo a credito, che gli allenamenti consumano).
+ */
+export async function leggiConti(): Promise<Record<string, Conto>> {
+  const sql = client();
+  const ora = new Date();
+  const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
+  const adesso =
+    `${ora.getFullYear()}-${p2(ora.getMonth() + 1)}-${p2(ora.getDate())}` +
+    ` ${p2(ora.getHours())}:${p2(ora.getMinutes())}:00`;
+
+  const [dovuti, pagati] = (await Promise.all([
+    sql`
+      select sc.cliente_id, coalesce(sum(sc.prezzo), 0)::int as totale
+      from sessioni s
+      join sessione_clienti sc on sc.sessione_id = s.id
+      where (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
+            < ${adesso}::timestamp
+      group by sc.cliente_id
+    `,
+    sql`select cliente_id, coalesce(sum(importo), 0)::int as totale from pagamenti group by cliente_id`,
+  ])) as Record<string, unknown>[][];
+
+  const out: Record<string, Conto> = {};
+  const tocca = (id: string) => (out[id] ??= { dovuto: 0, pagato: 0, saldo: 0 });
+  for (const r of dovuti) tocca(String(r.cliente_id)).dovuto = Number(r.totale);
+  for (const r of pagati) tocca(String(r.cliente_id)).pagato = Number(r.totale);
+  for (const c of Object.values(out)) c.saldo = c.dovuto - c.pagato;
+  return out;
+}
+
+/** Gli ultimi pagamenti di un cliente, dal piu' recente. */
+export async function leggiPagamenti(clienteId: string): Promise<Pagamento[]> {
+  const sql = client();
+  const righe = (await sql`
+    select id, cliente_id, importo, data, nota from pagamenti
+    where cliente_id = ${clienteId} order by data desc, creato desc limit 30
+  `) as Record<string, unknown>[];
+  return righe.map((r) => ({
+    id: String(r.id),
+    clienteId: String(r.cliente_id),
+    importo: Number(r.importo),
+    data: soloData(r.data),
+    nota: String(r.nota ?? ""),
+  }));
 }

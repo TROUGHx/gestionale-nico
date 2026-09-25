@@ -1,10 +1,17 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import Modal from "./Modal";
-import { aggiornaCliente, caricaEsempio, creaCliente, eliminaCliente } from "@/actions";
-import type { Presenze, Utente } from "@/lib/db";
-import { type Cliente, nomeCompleto } from "@/lib/types";
+import {
+  aggiornaCliente,
+  caricaEsempio,
+  creaCliente,
+  eliminaCliente,
+  eliminaPagamento,
+  registraPagamento,
+} from "@/actions";
+import type { Conto, Pagamento, Presenze, Utente } from "@/lib/db";
+import { type Cliente, inEuro, nomeCompleto } from "@/lib/types";
 
 export default function ClientiClient({
   clienti,
@@ -12,16 +19,21 @@ export default function ClientiClient({
   settimana,
   utenti,
   presenze,
+  conti,
+  prezzoDefault,
 }: {
   clienti: Cliente[];
   sedute: Record<string, number>;
   settimana: string;
   utenti: Utente[];
   presenze: Record<string, Presenze>;
+  conti: Record<string, Conto>;
+  prezzoDefault: number;
 }) {
   const [inModifica, setInModifica] = useState<Cliente | null>(null);
   const [daEliminare, setDaEliminare] = useState<Cliente | null>(null);
   const [nuovo, setNuovo] = useState(false);
+  const [inPagamento, setInPagamento] = useState<Cliente | null>(null);
   const [cerca, setCerca] = useState("");
 
   // L'account collegato a ciascuna scheda: dice chi entra online e riempie
@@ -114,6 +126,7 @@ export default function ClientiClient({
                 {conto ? <div className="ct mono conaccesso">{conto.email}</div> : null}
                 {c.note ? <div className="cnote">{c.note}</div> : null}
                 <Contatore p={presenze[c.id]} />
+                <Saldo conto={conti[c.id]} onPaga={() => setInPagamento(c)} />
                 <div className="cbar">
                   <span className="wk">
                     {n
@@ -137,12 +150,21 @@ export default function ClientiClient({
         </div>
       )}
 
-      {nuovo ? <NuovoCliente onChiudi={() => setNuovo(false)} /> : null}
+      {nuovo ? <NuovoCliente onChiudi={() => setNuovo(false)} prezzoDefault={prezzoDefault} /> : null}
+
+      {inPagamento ? (
+        <Pagamenti
+          cliente={inPagamento}
+          conto={conti[inPagamento.id]}
+          onChiudi={() => setInPagamento(null)}
+        />
+      ) : null}
 
       {inModifica ? (
         <ModificaCliente
           cliente={inModifica}
           conto={contoDi[inModifica.id] ?? null}
+          prezzoDefault={prezzoDefault}
           onChiudi={() => setInModifica(null)}
         />
       ) : null}
@@ -213,6 +235,176 @@ function Contatore({ p }: { p?: Presenze }) {
   );
 }
 
+/* ---------------- pagamenti di un cliente ---------------- */
+
+function Pagamenti({
+  cliente,
+  conto,
+  onChiudi,
+}: {
+  cliente: Cliente;
+  conto?: Conto;
+  onChiudi: () => void;
+}) {
+  const c = conto ?? { dovuto: 0, pagato: 0, saldo: 0 };
+  const [lista, setLista] = useState<Pagamento[] | null>(null);
+  const [errore, azione, inCorso] = useActionState(
+    async (stato: string | null, fd: FormData) => {
+      const esito = await registraPagamento(stato, fd);
+      if (esito === "ok") {
+        onChiudi();
+        return null;
+      }
+      return esito;
+    },
+    null
+  );
+
+  useEffect(() => {
+    let vivo = true;
+    fetch(`/api/pagamenti?cliente=${encodeURIComponent(cliente.id)}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => vivo && setLista(d))
+      .catch(() => vivo && setLista([]));
+    return () => {
+      vivo = false;
+    };
+  }, [cliente.id]);
+
+  const oggi = new Date();
+  const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
+  const dataOggi = `${oggi.getFullYear()}-${p2(oggi.getMonth() + 1)}-${p2(oggi.getDate())}`;
+
+  return (
+    <Modal titolo={`Pagamenti di ${nomeCompleto(cliente)}`} onClose={onChiudi}>
+      <div className="conto-riepilogo">
+        <div>
+          <span className="hint">Allenamenti fatti</span>
+          <strong>{inEuro(c.dovuto)}</strong>
+        </div>
+        <div>
+          <span className="hint">Ha pagato</span>
+          <strong>{inEuro(c.pagato)}</strong>
+        </div>
+        <div className={c.saldo > 0 ? "deve" : c.saldo < 0 ? "credito" : ""}>
+          <span className="hint">{c.saldo < 0 ? "Credito" : "Saldo"}</span>
+          <strong>{inEuro(Math.abs(c.saldo))}</strong>
+        </div>
+      </div>
+
+      <form
+        id="formPagamento"
+        action={azione}
+        style={{ display: "flex", flexDirection: "column", gap: 13 }}
+      >
+        <input type="hidden" name="cliente" value={cliente.id} />
+        <div className="row">
+          <div className="field">
+            <label htmlFor="pgImporto">Quanto ha pagato</label>
+            <input
+              id="pgImporto"
+              name="importo"
+              type="text"
+              inputMode="decimal"
+              required
+              autoFocus
+              placeholder={c.saldo > 0 ? inEuro(c.saldo).replace(" €", "") : ""}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="pgData">Quando</label>
+            <input id="pgData" name="data" type="date" defaultValue={dataOggi} />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="pgNota">Nota</label>
+          <input id="pgNota" name="nota" type="text" placeholder="es. contanti, bonifico" />
+        </div>
+        {errore ? <div className="err">{errore}</div> : null}
+      </form>
+
+      {lista === null ? (
+        <span className="hint">Carico i pagamenti…</span>
+      ) : lista.length ? (
+        <>
+          <div className="sezione">Pagamenti registrati</div>
+          <div className="sendlist">
+            {lista.map((p) => {
+              const [, m, g] = p.data.split("-");
+              return (
+                <div key={p.id} className="sendrow">
+                  <div className="si">
+                    <div className="n">
+                      <span>{inEuro(p.importo)}</span>
+                    </div>
+                    <div className="m">
+                      {g}/{m}
+                      {p.nota ? ` · ${p.nota}` : ""}
+                    </div>
+                  </div>
+                  <form action={eliminaPagamento}>
+                    <input type="hidden" name="id" value={p.id} />
+                    <button className="btn sm ghost" type="submit" title="Togli">
+                      ✕
+                    </button>
+                  </form>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <span className="hint">Nessun pagamento registrato finora.</span>
+      )}
+
+      <footer style={{ display: "flex", gap: 9, paddingTop: 4, flexWrap: "wrap" }}>
+        <div style={{ flex: 1 }} />
+        <button className="btn" type="button" onClick={onChiudi}>
+          Chiudi
+        </button>
+        <button
+          className="btn primary"
+          type="submit"
+          form="formPagamento"
+          disabled={inCorso}
+        >
+          {inCorso ? "Salvo…" : "Registra pagamento"}
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
+/* ---------------- saldo del cliente ---------------- */
+
+function Saldo({ conto, onPaga }: { conto?: Conto; onPaga: () => void }) {
+  const c = conto ?? { dovuto: 0, pagato: 0, saldo: 0 };
+  const stato = c.saldo > 0 ? "deve" : c.saldo < 0 ? "credito" : "pari";
+
+  return (
+    <div className={`saldo ${stato}`}>
+      <span>
+        {stato === "deve" ? (
+          <>
+            deve <strong>{inEuro(c.saldo)}</strong>
+          </>
+        ) : stato === "credito" ? (
+          <>
+            ha <strong>{inEuro(-c.saldo)}</strong> di credito
+          </>
+        ) : c.dovuto === 0 ? (
+          "niente da incassare"
+        ) : (
+          "in pari"
+        )}
+      </span>
+      <button className="btn sm" type="button" onClick={onPaga}>
+        Pagamenti
+      </button>
+    </div>
+  );
+}
+
 /* ---------------- campi dell'accesso online ---------------- */
 
 function CampiAccesso({
@@ -269,10 +461,12 @@ function CampiAccesso({
 function ModificaCliente({
   cliente,
   conto,
+  prezzoDefault,
   onChiudi,
 }: {
   cliente: Cliente;
   conto: Utente | null;
+  prezzoDefault: number;
   onChiudi: () => void;
 }) {
   const [accesso, setAccesso] = useState(false);
@@ -313,9 +507,23 @@ function ModificaCliente({
           <input id="cTel" name="telefono" type="tel" defaultValue={cliente.telefono} />
         </div>
 
-        <div className="field">
-          <label htmlFor="cNote">Nota</label>
-          <input id="cNote" name="note" type="text" defaultValue={cliente.note} />
+        <div className="row">
+          <div className="field">
+            <label htmlFor="cNote">Nota</label>
+            <input id="cNote" name="note" type="text" defaultValue={cliente.note} />
+          </div>
+          <div className="field">
+            <label htmlFor="cPrezzo">Tariffa</label>
+            <input
+              id="cPrezzo"
+              name="prezzo"
+              type="text"
+              inputMode="decimal"
+              defaultValue={cliente.prezzo == null ? "" : inEuro(cliente.prezzo).replace(" €", "")}
+              placeholder={inEuro(prezzoDefault).replace(" €", "")}
+            />
+            <span className="hint">Vuoto = tariffa predefinita.</span>
+          </div>
         </div>
 
         <div className="sezione" style={{ marginTop: 4 }}>
@@ -369,7 +577,13 @@ function ModificaCliente({
 
 /* ---------------- nuovo cliente, con accesso facoltativo ---------------- */
 
-function NuovoCliente({ onChiudi }: { onChiudi: () => void }) {
+function NuovoCliente({
+  onChiudi,
+  prezzoDefault,
+}: {
+  onChiudi: () => void;
+  prezzoDefault: number;
+}) {
   // Acceso di default: quasi sempre si vuole che la persona possa prenotarsi
   // da sola. Chi non ha un'email si toglie la spunta.
   const [conAccesso, setConAccesso] = useState(true);
@@ -409,14 +623,27 @@ function NuovoCliente({ onChiudi }: { onChiudi: () => void }) {
           <span className="hint">Serve per mandargli gli orari su WhatsApp.</span>
         </div>
 
-        <div className="field">
-          <label htmlFor="nuovoNote">Nota</label>
-          <input
-            id="nuovoNote"
-            name="note"
-            type="text"
-            placeholder="Obiettivo, infortuni, abbonamento…"
-          />
+        <div className="row">
+          <div className="field">
+            <label htmlFor="nuovoNote">Nota</label>
+            <input
+              id="nuovoNote"
+              name="note"
+              type="text"
+              placeholder="Obiettivo, infortuni…"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="nuovoPrezzo">Tariffa</label>
+            <input
+              id="nuovoPrezzo"
+              name="prezzo"
+              type="text"
+              inputMode="decimal"
+              placeholder={inEuro(prezzoDefault).replace(" €", "")}
+            />
+            <span className="hint">Vuoto = tariffa predefinita.</span>
+          </div>
         </div>
 
         <label className="riga-scelta">

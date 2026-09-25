@@ -158,3 +158,38 @@ where p.stato = 'accettata'
     select 1 from sessioni s
     where s.settimana = p.settimana and s.giorno = p.giorno and s.ora = p.ora
   );
+
+-- Soldi. Gli importi sono in centesimi: con i decimali in virgola mobile i
+-- totali finirebbero per sballare di qualche centesimo.
+
+-- Tariffa predefinita, usata per chi non ne ha una sua.
+alter table config add column if not exists prezzo_default int not null default 3000;
+
+-- Tariffa del singolo cliente. Se e' null si usa quella predefinita.
+alter table clienti add column if not exists prezzo int;
+
+-- Quanto costa quell'allenamento a quella persona. Si scrive quando la si
+-- iscrive e non cambia piu': se domani il trainer alza il listino, gli
+-- allenamenti gia' fatti restano al prezzo di allora.
+alter table sessione_clienti add column if not exists prezzo int;
+
+create table if not exists pagamenti (
+  id         text        primary key,
+  cliente_id text        not null references clienti (id) on delete cascade,
+  importo    int         not null,
+  data       date        not null,
+  nota       text        not null default '',
+  creato     timestamptz not null default now()
+);
+
+create index if not exists pagamenti_cliente_idx on pagamenti (cliente_id);
+
+-- Iscrizioni gia' esistenti senza prezzo: si congela quello di adesso, cosi'
+-- da qui in avanti non si muovono piu'. Rieseguibile.
+update sessione_clienti sc
+set prezzo = coalesce(
+  (select c.prezzo from clienti c where c.id = sc.cliente_id),
+  (select cf.prezzo_default from config cf where cf.id = 1),
+  3000
+)
+where sc.prezzo is null;

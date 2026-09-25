@@ -4,6 +4,8 @@ export type Cliente = {
   cognome: string;
   telefono: string;
   note: string;
+  /** Tariffa in centesimi. null = si usa quella predefinita. */
+  prezzo: number | null;
 };
 
 export type Sessione = {
@@ -27,6 +29,8 @@ export type Config = {
   autoConferma: boolean;
   /** Ore di preavviso entro cui un cliente puo' disdire da solo. 0 = mai. */
   oreDisdetta: number;
+  /** Tariffa predefinita di un allenamento, in centesimi. */
+  prezzoDefault: number;
 };
 
 export const DURATE = [30, 45, 60, 75, 90, 120];
@@ -43,6 +47,7 @@ export const CONFIG_DEFAULT: Config = {
   template: TEMPLATE_DEFAULT,
   autoConferma: false,
   oreDisdetta: 12,
+  prezzoDefault: 3000,
 };
 
 export function nomeCompleto(c: Pick<Cliente, "nome" | "cognome">) {
@@ -62,4 +67,19 @@ export function nomeBreve(c: Pick<Cliente, "nome" | "cognome">) {
   const pezzi = n.split(/\s+/).filter(Boolean);
   if (pezzi.length > 1) return `${pezzi[0]} ${pezzi[1][0].toUpperCase()}.`;
   return n || "Senza nome";
+}
+
+/** Da centesimi a testo leggibile: 3000 -> "30 €", 2550 -> "25,50 €". */
+export function inEuro(centesimi: number) {
+  const v = Math.round(centesimi) / 100;
+  return `${v.toLocaleString("it-IT", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })} €`;
+}
+
+/** Da quello che si scrive ("25,50" o "25.5") a centesimi. */
+export function inCentesimi(testo: string): number | null {
+  const pulito = String(testo ?? "").trim().replace(",", ".");
+  if (!pulito) return null;
+  const n = Number(pulito);
+  if (!Number.isFinite(n) || n < 0 || n > 100000) return null;
+  return Math.round(n * 100);
 }

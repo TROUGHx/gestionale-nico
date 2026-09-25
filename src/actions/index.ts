@@ -18,6 +18,16 @@ import {
 import { addGiorni, chiaveSettimana, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
 import { type Config } from "@/lib/types";
 
+/** Come in lib/db: una colonna date torna come Date a mezzanotte locale. */
+function soloDataLocale(v: unknown): string {
+  if (v instanceof Date) {
+    const m = v.getMonth() + 1;
+    const g = v.getDate();
+    return `${v.getFullYear()}-${m < 10 ? "0" : ""}${m}-${g < 10 ? "0" : ""}${g}`;
+  }
+  return String(v).slice(0, 10);
+}
+
 function id() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -265,7 +275,18 @@ export async function salvaSessione(form: FormData) {
 export async function eliminaSessione(form: FormData) {
   const sid = testo(form.get("id"), 40);
   if (!sid) return;
-  await sql()`delete from sessioni where id = ${sid}`;
+
+  const db = sql();
+  // Le richieste accettate che avevano prodotto questa seduta vanno chiuse:
+  // altrimenti restano appese, e chi le aveva fatte risulta prenotato a un
+  // allenamento che in agenda non esiste piu'.
+  await db`
+    update prenotazioni p set stato = 'annullata'
+    from sessioni s
+    where s.id = ${sid} and p.stato = 'accettata'
+      and p.settimana = s.settimana and p.giorno = s.giorno and p.ora = s.ora
+  `;
+  await db`delete from sessioni where id = ${sid}`;
   revalidatePath("/", "layout");
 }
 
@@ -279,17 +300,20 @@ export async function salvaConfig(form: FormData) {
     oraFine: Math.min(24, Math.max(1, Number(form.get("oraFine") ?? 22))),
     template: String(form.get("template") ?? "").slice(0, 2000),
     autoConferma: form.get("autoConferma") === "on",
+    oreDisdetta: Math.min(168, Math.max(0, Number(form.get("oreDisdetta") ?? 12))),
   };
   if (cfg.oraFine <= cfg.oraInizio) cfg.oraFine = cfg.oraInizio + 1;
 
   await sql()`
-    insert into config (id, nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma)
+    insert into config (id, nome_pt, prefisso, ora_inizio, ora_fine, template,
+                        auto_conferma, ore_disdetta)
     values (1, ${cfg.nomePt}, ${cfg.prefisso}, ${cfg.oraInizio}, ${cfg.oraFine},
-            ${cfg.template}, ${cfg.autoConferma})
+            ${cfg.template}, ${cfg.autoConferma}, ${cfg.oreDisdetta})
     on conflict (id) do update set
       nome_pt = excluded.nome_pt, prefisso = excluded.prefisso,
       ora_inizio = excluded.ora_inizio, ora_fine = excluded.ora_fine,
-      template = excluded.template, auto_conferma = excluded.auto_conferma
+      template = excluded.template, auto_conferma = excluded.auto_conferma,
+      ore_disdetta = excluded.ore_disdetta
   `;
   revalidatePath("/", "layout");
 }
@@ -578,15 +602,11 @@ export async function creaPrenotazione(
   // anche le richieste gia' accettate e le sedute in cui il trainer l'ha
   // messa a mano, non solo quelle ancora in attesa.
   const gia = (await db`
-    select stato from prenotazioni
+    select id from prenotazioni
     where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora}
-      and utente_id = ${uid} and stato in ('attesa', 'accettata')
-  `) as { stato: string }[];
-  if (gia.length) {
-    return gia[0].stato === "attesa"
-      ? "Hai già una richiesta in attesa per questo orario."
-      : "Sei già prenotato a quest'ora.";
-  }
+      and utente_id = ${uid} and stato = 'attesa'
+  `) as { id: string }[];
+  if (gia.length) return "Hai già una richiesta in attesa per questo orario.";
 
   const suaScheda = (await db`select cliente_id from utenti where id = ${uid}`) as {
     cliente_id: string | null;
@@ -846,4 +866,112 @@ export async function apriSoloQui(form: FormData): Promise<string> {
 
   revalidatePath("/", "layout");
   return aggiunte ? "ok" : "Quelle fasce erano già aperte in questa settimana.";
+}
+
+/* ---------------- disdetta da parte del cliente ---------------- */
+
+/**
+ * Il cliente si toglie da un allenamento. Vale entro il preavviso scelto dal
+ * trainer, ricontrollato qui e non solo a video. Resta sempre traccia della
+ * disdetta: una fascia che si svuota in silenzio manderebbe il trainer a
+ * presentarsi senza sapere che non c'e' piu' nessuno.
+ */
+export async function disdiciAllenamento(
+  _stato: string | null,
+  form: FormData
+): Promise<string> {
+  const uid = await utenteCorrente();
+  if (!uid) return "Accedi per disdire.";
+
+  const riferimento = testo(form.get("id"), 40);
+  const genere = String(form.get("genere") ?? "");
+  if (!riferimento) return "Allenamento non trovato.";
+
+  const db = sql();
+  const conf = (await db`select ore_disdetta from config where id = 1`) as {
+    ore_disdetta: number;
+  }[];
+  const ore = Number(conf[0]?.ore_disdetta ?? 12);
+  if (ore <= 0) return "Le disdette online sono disattivate: scrivi al tuo trainer.";
+
+  const suoi = (await db`
+    select nome, cognome, telefono, cliente_id from utenti where id = ${uid}
+  `) as { nome: string; cognome: string; telefono: string; cliente_id: string | null }[];
+  if (!suoi.length) return "Accedi per disdire.";
+  const io = suoi[0];
+
+  /** Quanto manca all'allenamento, in ore. */
+  const mancanoOre = (data: string, ora: string) => {
+    const lunedi = new Date(`${data}T00:00:00`);
+    lunedi.setHours(Math.floor(minuti(ora) / 60), minuti(ora) % 60, 0, 0);
+    return (lunedi.getTime() - Date.now()) / 3600000;
+  };
+
+  if (genere === "attesa") {
+    const righe = (await db`
+      select id, data, ora from prenotazioni
+      where id = ${riferimento} and utente_id = ${uid} and stato = 'attesa'
+    `) as Record<string, unknown>[];
+    if (!righe.length) return "Questa richiesta non esiste più.";
+    await db`update prenotazioni set stato = 'annullata' where id = ${riferimento}`;
+    revalidatePath("/", "layout");
+    return "ok";
+  }
+
+  // Allenamento gia' in agenda: serve la scheda collegata all'account.
+  if (!io.cliente_id) return "Questo allenamento non risulta tuo.";
+
+  const sedute = (await db`
+    select s.id, s.settimana, s.data, s.giorno, s.ora, s.durata
+    from sessioni s
+    join sessione_clienti sc on sc.sessione_id = s.id
+    where s.id = ${riferimento} and sc.cliente_id = ${io.cliente_id}
+  `) as Record<string, unknown>[];
+  if (!sedute.length) return "Questo allenamento non risulta tuo.";
+  const s = sedute[0];
+
+  const data = soloDataLocale(s.data);
+  const ora = String(s.ora).slice(0, 5);
+  const manca = mancanoOre(data, ora);
+  if (manca < ore) {
+    return manca < 0
+      ? "Questo allenamento è già passato."
+      : `Si può disdire fino a ${ore} ore prima. Ormai è troppo tardi: scrivi al tuo trainer.`;
+  }
+
+  await db`
+    delete from sessione_clienti
+    where sessione_id = ${String(s.id)} and cliente_id = ${io.cliente_id}
+  `;
+
+  // Seduta rimasta senza nessuno: si toglie, cosi' la fascia torna libera
+  // invece di restare in agenda come slot vuoto.
+  const restano = (await db`
+    select count(*)::int as n from sessione_clienti where sessione_id = ${String(s.id)}
+  `) as { n: number }[];
+  if ((restano[0]?.n ?? 0) === 0) {
+    await db`delete from sessioni where id = ${String(s.id)}`;
+  }
+
+  // Traccia per il trainer: la disdetta deve vedersi, non sparire e basta.
+  const esistente = (await db`
+    select id from prenotazioni
+    where utente_id = ${uid} and settimana = ${String(s.settimana)}
+      and giorno = ${Number(s.giorno)} and ora = ${ora} and stato = 'accettata'
+  `) as { id: string }[];
+
+  if (esistente.length) {
+    await db`update prenotazioni set stato = 'annullata' where id = ${esistente[0].id}`;
+  } else {
+    await db`
+      insert into prenotazioni (id, settimana, data, giorno, ora, durata, nome, telefono,
+                                note, utente_id, stato)
+      values (${id()}, ${String(s.settimana)}, ${data}, ${Number(s.giorno)}, ${ora},
+              ${Number(s.durata)}, ${`${io.nome} ${io.cognome}`.trim()}, ${io.telefono},
+              '', ${uid}, 'annullata')
+    `;
+  }
+
+  revalidatePath("/", "layout");
+  return "ok";
 }

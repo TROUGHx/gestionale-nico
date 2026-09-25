@@ -82,7 +82,7 @@ export async function leggiSessioni(settimana: string): Promise<Sessione[]> {
 export async function leggiConfig(): Promise<Config> {
   const sql = client();
   const righe = (await sql`
-    select nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma
+    select nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma, ore_disdetta
     from config where id = 1
   `) as Record<string, unknown>[];
 
@@ -95,6 +95,7 @@ export async function leggiConfig(): Promise<Config> {
     oraFine: Number(r.ora_fine ?? CONFIG_DEFAULT.oraFine),
     template: String(r.template || TEMPLATE_DEFAULT),
     autoConferma: r.auto_conferma === true,
+    oreDisdetta: Number(r.ore_disdetta ?? 12),
   };
 }
 
@@ -399,9 +400,13 @@ export async function leggiFasceOccupateDa(
   const sql = client();
   const chiavi = new Set<string>();
 
+  // Solo le richieste ancora in attesa: quelle accettate sono gia' diventate
+  // sedute, e la seduta e' l'unica fonte di verita'. Contarle entrambe
+  // significherebbe dire "sei prenotato" anche dopo che il trainer ha
+  // cancellato l'allenamento dall'agenda.
   const richieste = (await sql`
     select settimana, giorno, ora from prenotazioni
-    where utente_id = ${utenteId} and stato in ('attesa', 'accettata')
+    where utente_id = ${utenteId} and stato = 'attesa'
       and settimana = any(${settimane})
   `) as Record<string, unknown>[];
   for (const r of richieste) {
@@ -485,4 +490,16 @@ export async function leggiAllenamentiUtente(
   }
 
   return out.sort((a, b) => a.data.localeCompare(b.data) || a.ora.localeCompare(b.ora));
+}
+
+/** Le disdette degli ultimi giorni, per farle notare al trainer. */
+export async function leggiDisdette(giorni = 14): Promise<Prenotazione[]> {
+  const sql = client();
+  const righe = (await sql`
+    select * from prenotazioni
+    where stato = 'annullata' and creato > now() - (${giorni} || ' days')::interval
+    order by creato desc
+    limit 20
+  `) as Record<string, unknown>[];
+  return righe.map(mappaPrenotazione);
 }

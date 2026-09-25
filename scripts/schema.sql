@@ -144,3 +144,17 @@ create table if not exists eccezioni (
 );
 
 create index if not exists eccezioni_settimana_idx on eccezioni (settimana);
+
+-- Quante ore prima un cliente puo' disdire da solo. 0 = non puo', deve
+-- scrivere al trainer.
+alter table config add column if not exists ore_disdetta int not null default 12;
+
+-- Ripulisce le prenotazioni accettate rimaste senza la loro seduta: capitava
+-- cancellando un allenamento dall'agenda, e lasciava chi l'aveva prenotato
+-- bloccato su una fascia che in agenda non esisteva piu'. Rieseguibile.
+update prenotazioni p set stato = 'annullata'
+where p.stato = 'accettata'
+  and not exists (
+    select 1 from sessioni s
+    where s.settimana = p.settimana and s.giorno = p.giorno and s.ora = p.ora
+  );

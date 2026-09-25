@@ -70,6 +70,7 @@ export default async function Pagina() {
         mie={mie}
         autoConferma={config.autoConferma}
         nomi={nomi}
+        oreDisdetta={config.oreDisdetta}
       />
     );
   } catch {

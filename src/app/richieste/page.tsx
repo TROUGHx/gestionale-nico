@@ -1,17 +1,24 @@
 import RichiesteClient from "@/components/RichiesteClient";
 import Shell from "@/components/Shell";
 import ErroreDb from "@/components/ErroreDb";
-import { contaRichieste, leggiClienti, leggiConfig, leggiRichieste } from "@/lib/db";
+import {
+  contaRichieste,
+  leggiClienti,
+  leggiConfig,
+  leggiDisdette,
+  leggiRichieste,
+} from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export default async function Pagina() {
   try {
-    const [richieste, config, clienti, quante] = await Promise.all([
+    const [richieste, config, clienti, quante, disdette] = await Promise.all([
       leggiRichieste(),
       leggiConfig(),
       leggiClienti(),
       contaRichieste(),
+      leggiDisdette(),
     ]);
 
     // Chi ha gia' una scheda con lo stesso numero: utile da mostrare, cosi'
@@ -27,7 +34,7 @@ export default async function Pagina() {
 
     return (
       <Shell nomePt={config.nomePt} richieste={quante}>
-        <RichiesteClient richieste={richieste} giaClienti={noti} />
+        <RichiesteClient richieste={richieste} giaClienti={noti} disdette={disdette} />
       </Shell>
     );
   } catch (e) {

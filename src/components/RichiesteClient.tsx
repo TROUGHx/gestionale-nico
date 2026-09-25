@@ -23,12 +23,15 @@ function arrivata(iso: string) {
 export default function RichiesteClient({
   richieste,
   giaClienti,
+  disdette,
 }: {
   richieste: Prenotazione[];
   giaClienti: Record<string, string>;
+  disdette: Prenotazione[];
 }) {
   if (!richieste.length) {
     return (
+      <>
       <div className="card empty">
         <h3>Nessuna richiesta in attesa</h3>
         <p>
@@ -39,7 +42,9 @@ export default function RichiesteClient({
           Il link da dare alle persone, gli orari che apri e l&apos;interruttore per
           accettare in automatico stanno in <strong>Agenda → Gestisci orari</strong>.
         </p>
-      </div>
+        </div>
+        <Disdette disdette={disdette} />
+      </>
     );
   }
 
@@ -93,6 +98,40 @@ export default function RichiesteClient({
         crearne una nuova. Se non vuoi più decidere ogni volta, in{" "}
         <strong>Agenda → Gestisci orari</strong> puoi far entrare le prenotazioni da sole.
       </p>
+
+      <Disdette disdette={disdette} />
+    </>
+  );
+}
+
+/**
+ * Chi si e' tolto da un allenamento. Una fascia che si svuota in silenzio
+ * manderebbe il trainer a presentarsi senza sapere che non c'e' piu' nessuno.
+ */
+function Disdette({ disdette }: { disdette: Prenotazione[] }) {
+  if (!disdette.length) return null;
+
+  return (
+    <>
+      <div className="sezione" style={{ marginTop: 22, marginBottom: 8 }}>
+        Disdette recenti ({disdette.length})
+      </div>
+      <div className="sendlist">
+        {disdette.map((p) => (
+          <div key={p.id} className="sendrow">
+            <div className="si">
+              <div className="n">
+                <span>{p.nome}</span>
+                <span className="tick warn">si è tolto</span>
+              </div>
+              <div className="m">
+                {quando(p)} · {p.durata} min
+                {p.telefono ? ` · ${p.telefono}` : ""}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
     </>
   );
 }

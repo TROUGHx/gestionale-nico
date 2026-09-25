@@ -25,6 +25,8 @@ export type Config = {
   template: string;
   /** Link pubblico: le prenotazioni entrano da sole, senza conferma. */
   autoConferma: boolean;
+  /** Ore di preavviso entro cui un cliente puo' disdire da solo. 0 = mai. */
+  oreDisdetta: number;
 };
 
 export const DURATE = [30, 45, 60, 75, 90, 120];
@@ -40,6 +42,7 @@ export const CONFIG_DEFAULT: Config = {
   oraFine: 22,
   template: TEMPLATE_DEFAULT,
   autoConferma: false,
+  oreDisdetta: 12,
 };
 
 export function nomeCompleto(c: Pick<Cliente, "nome" | "cognome">) {

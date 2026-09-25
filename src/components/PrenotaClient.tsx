@@ -2,7 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import Modal from "./Modal";
-import { creaPrenotazione, esciUtente } from "@/actions";
+import { creaPrenotazione, disdiciAllenamento, esciUtente } from "@/actions";
 import { DAYS, addGiorni, ddmm, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
 import type { AllenamentoMio, Disponibilita, Eccezione, Utente } from "@/lib/db";
 import { fasceDellaSettimana } from "@/lib/fasce";
@@ -22,6 +22,7 @@ export default function PrenotaClient({
   mie,
   autoConferma,
   nomi,
+  oreDisdetta,
 }: {
   nomePt: string;
   lunediIso: string;
@@ -36,6 +37,7 @@ export default function PrenotaClient({
   mie: AllenamentoMio[];
   autoConferma: boolean;
   nomi: Record<string, string[]>;
+  oreDisdetta: number;
 }) {
   const [indice, setIndice] = useState(0);
   const [scelta, setScelta] = useState<Scelta | null>(null);
@@ -101,7 +103,7 @@ export default function PrenotaClient({
       </div>
 
       <main className="main">
-        <MieiAllenamenti mie={mie} nomePt={nomePt} />
+        <MieiAllenamenti mie={mie} nomePt={nomePt} oreDisdetta={oreDisdetta} />
 
         <h2 className="titolo-prenota">Prenota un allenamento</h2>
 
@@ -274,9 +276,25 @@ export default function PrenotaClient({
  * quindi comprendono anche quelli che il trainer inserisce lui senza che sia
  * passata una richiesta.
  */
-function MieiAllenamenti({ mie, nomePt }: { mie: AllenamentoMio[]; nomePt: string }) {
+function MieiAllenamenti({
+  mie,
+  nomePt,
+  oreDisdetta,
+}: {
+  mie: AllenamentoMio[];
+  nomePt: string;
+  oreDisdetta: number;
+}) {
+  const [errore, setErrore] = useState<string | null>(null);
   if (!mie.length) return null;
   const mostrati = mie.slice(0, 8);
+
+  /** Quante ore mancano: decide se il tasto per disdire si puo' mostrare. */
+  const mancanoOre = (p: AllenamentoMio) => {
+    const d = new Date(`${p.data}T00:00:00`);
+    d.setHours(Math.floor(minuti(p.ora) / 60), minuti(p.ora) % 60, 0, 0);
+    return (d.getTime() - Date.now()) / 3600000;
+  };
 
   return (
     <div className="card" style={{ padding: "4px 0", marginBottom: 16 }}>
@@ -304,9 +322,45 @@ function MieiAllenamenti({ mie, nomePt }: { mie: AllenamentoMio[]; nomePt: strin
                   : ""}
               </div>
             </div>
+
+            {oreDisdetta > 0 && (p.stato === "in attesa" || mancanoOre(p) >= oreDisdetta) ? (
+              <form
+                action={async (fd) => {
+                  const esito = await disdiciAllenamento(null, fd);
+                  setErrore(esito === "ok" ? null : esito);
+                }}
+              >
+                <input type="hidden" name="id" value={p.id} />
+                <input
+                  type="hidden"
+                  name="genere"
+                  value={p.stato === "in attesa" ? "attesa" : "seduta"}
+                />
+                <button className="btn sm danger" type="submit">
+                  {p.stato === "in attesa" ? "Ritira" : "Disdici"}
+                </button>
+              </form>
+            ) : oreDisdetta > 0 && mancanoOre(p) > 0 ? (
+              <span className="hint" style={{ whiteSpace: "nowrap" }}>
+                troppo tardi
+              </span>
+            ) : null}
           </div>
         );
       })}
+
+      {errore ? (
+        <div className="err" style={{ margin: "4px 13px 10px" }}>
+          {errore}
+        </div>
+      ) : null}
+      {oreDisdetta > 0 ? (
+        <div className="m" style={{ padding: "2px 13px 10px", color: "var(--faint)" }}>
+          Puoi disdire fino a {oreDisdetta} ore prima. Dopo, scrivi a{" "}
+          {nomePt || "il tuo trainer"}.
+        </div>
+      ) : null}
+
       {mie.length > mostrati.length ? (
         <div className="m" style={{ padding: "4px 13px 10px", color: "var(--faint)" }}>
           …e altri {mie.length - mostrati.length}.

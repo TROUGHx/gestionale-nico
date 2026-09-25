@@ -116,6 +116,28 @@ export default function ImpostazioniClient({
           </div>
         </div>
 
+        <div className="field">
+          <label htmlFor="cfgDisdetta">Disdetta dei clienti</label>
+          <select
+            id="cfgDisdetta"
+            name="oreDisdetta"
+            value={bozza.oreDisdetta}
+            onChange={(e) => campo("oreDisdetta", Number(e.target.value))}
+          >
+            <option value={0}>Non possono disdire da soli</option>
+            {[2, 4, 6, 8, 12, 24, 48, 72].map((o) => (
+              <option key={o} value={o}>
+                Fino a {o} ore prima
+              </option>
+            ))}
+          </select>
+          <span className="hint">
+            {bozza.oreDisdetta === 0
+              ? "Chi non può venire deve scriverti: la fascia non si libera da sola."
+              : `Oltre questo limite devono scriverti. Le disdette le vedi in Richieste.`}
+          </span>
+        </div>
+
         <h2 style={{ fontSize: 16, marginTop: 6 }}>Messaggio settimanale</h2>
         <div className="field">
           <label htmlFor="cfgTpl">Testo</label>

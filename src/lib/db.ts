@@ -388,3 +388,41 @@ export async function leggiEccezioni(settimane: string[]): Promise<Eccezione[]> 
     posti: Number(r.posti),
   }));
 }
+
+/**
+ * Le fasce che una persona occupa gia', come chiave `settimana|giorno|ora`:
+ * sia per una richiesta (in attesa o accettata) sia perche' il trainer l'ha
+ * messa in agenda a mano. Serve a non farle prenotare due volte la stessa ora.
+ */
+export async function leggiFasceOccupateDa(
+  utenteId: string,
+  clienteId: string | null,
+  settimane: string[]
+): Promise<string[]> {
+  if (!settimane.length) return [];
+  const sql = client();
+  const chiavi = new Set<string>();
+
+  const richieste = (await sql`
+    select settimana, giorno, ora from prenotazioni
+    where utente_id = ${utenteId} and stato in ('attesa', 'accettata')
+      and settimana = any(${settimane})
+  `) as Record<string, unknown>[];
+  for (const r of richieste) {
+    chiavi.add(`${r.settimana}|${r.giorno}|${String(r.ora).slice(0, 5)}`);
+  }
+
+  if (clienteId) {
+    const sedute = (await sql`
+      select s.settimana, s.giorno, s.ora
+      from sessioni s
+      join sessione_clienti sc on sc.sessione_id = s.id
+      where sc.cliente_id = ${clienteId} and s.settimana = any(${settimane})
+    `) as Record<string, unknown>[];
+    for (const r of sedute) {
+      chiavi.add(`${r.settimana}|${r.giorno}|${String(r.ora).slice(0, 5)}`);
+    }
+  }
+
+  return [...chiavi];
+}

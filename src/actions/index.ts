@@ -523,13 +523,34 @@ export async function creaPrenotazione(
   fineSettimana.setHours(23, 59, 59, 999);
   if (fineSettimana.getTime() < Date.now()) return "Questa settimana è già passata.";
 
-  // Stesso account, stessa fascia: e' un doppio invio, non una seconda persona.
+  // Stessa persona, stessa fascia: non si prenota due volte. Vanno contate
+  // anche le richieste gia' accettate e le sedute in cui il trainer l'ha
+  // messa a mano, non solo quelle ancora in attesa.
   const gia = (await db`
-    select id from prenotazioni
+    select stato from prenotazioni
     where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora}
-      and stato = 'attesa' and utente_id = ${uid}
-  `) as { id: string }[];
-  if (gia.length) return "Hai già una richiesta in attesa per questo orario.";
+      and utente_id = ${uid} and stato in ('attesa', 'accettata')
+  `) as { stato: string }[];
+  if (gia.length) {
+    return gia[0].stato === "attesa"
+      ? "Hai già una richiesta in attesa per questo orario."
+      : "Sei già prenotato a quest'ora.";
+  }
+
+  const suaScheda = (await db`select cliente_id from utenti where id = ${uid}`) as {
+    cliente_id: string | null;
+  }[];
+  const clienteId = suaScheda[0]?.cliente_id;
+  if (clienteId) {
+    const dentro = (await db`
+      select 1 as c from sessioni s
+      join sessione_clienti sc on sc.sessione_id = s.id
+      where sc.cliente_id = ${clienteId}
+        and s.settimana = ${settimana} and s.giorno = ${giorno} and s.ora = ${ora}
+      limit 1
+    `) as unknown[];
+    if (dentro.length) return "Sei già prenotato a quest'ora.";
+  }
 
   // Posti: iscritti in agenda + richieste in attesa.
   const iscritti = (await db`

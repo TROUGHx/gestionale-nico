@@ -15,6 +15,7 @@ export default function PrenotaClient({
   settimane,
   fasce,
   eccezioni,
+  gia,
   occupazione,
   inAttesa,
   utente,
@@ -27,6 +28,8 @@ export default function PrenotaClient({
   settimane: string[];
   fasce: Disponibilita[];
   eccezioni: Eccezione[];
+  /** Fasce dove questa persona e' gia' dentro: `settimana|giorno|ora`. */
+  gia: string[];
   occupazione: Record<string, number>;
   inAttesa: Record<string, number>;
   utente: Utente;
@@ -44,6 +47,7 @@ export default function PrenotaClient({
     [settimana, lunediIso]
   );
   const adesso = Date.now();
+  const gigia = useMemo(() => new Set(gia), [gia]);
 
   // Le fasce valide in questa settimana: la settimana tipo, meno le chiusure
   // e piu' le aperture straordinarie decise dal trainer.
@@ -171,6 +175,7 @@ export default function PrenotaClient({
               </header>
               {delGiorno.map((f) => {
                 const liberi = postiLiberi(g, f.ora, f.posti);
+                const mio = gigia.has(`${settimana}|${g}|${f.ora}`);
                 const pieno = liberi === 0;
 
                 return (
@@ -178,7 +183,7 @@ export default function PrenotaClient({
                     key={f.id}
                     type="button"
                     className="slot"
-                    disabled={pieno}
+                    disabled={pieno || mio}
                     onClick={() =>
                       setScelta({ settimana, giorno: g, ora: f.ora, durata: f.durata })
                     }
@@ -188,12 +193,14 @@ export default function PrenotaClient({
                       <span className="n">
                         {f.ora}–{orario(minuti(f.ora) + f.durata)} · {f.durata} min
                       </span>
-                      <span className="m">
-                        {pieno
-                          ? "al completo"
-                          : f.posti === 1
-                            ? "libero"
-                            : `${liberi} ${liberi === 1 ? "posto" : "posti"} su ${f.posti}`}
+                      <span className={`m${mio ? " tuo" : ""}`}>
+                        {mio
+                          ? "✓ sei già prenotato qui"
+                          : pieno
+                            ? "al completo"
+                            : f.posti === 1
+                              ? "libero"
+                              : `${liberi} ${liberi === 1 ? "posto" : "posti"} su ${f.posti}`}
                       </span>
                       {(() => {
                         const ci = nomi[`${settimana}|${g}|${f.ora}`] ?? [];
@@ -206,7 +213,7 @@ export default function PrenotaClient({
                         );
                       })()}
                     </span>
-                    {pieno ? null : <span className="scegli">Prenota</span>}
+                    {pieno || mio ? null : <span className="scegli">Prenota</span>}
                   </button>
                 );
               })}

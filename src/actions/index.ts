@@ -244,3 +244,173 @@ export async function annullaInvio(form: FormData) {
   await sql()`delete from invii where settimana = ${settimana} and cliente_id = ${cliente}`;
   revalidatePath("/", "layout");
 }
+
+/* ---------------- disponibilita' (le fasce che il trainer apre) ---------------- */
+
+export async function salvaDisponibilita(form: FormData) {
+  const giorno = Math.min(6, Math.max(0, Number(form.get("giorno") ?? 0)));
+  const ora = /^\d{2}:\d{2}$/.test(String(form.get("ora"))) ? String(form.get("ora")) : "18:00";
+  const durata = Math.min(240, Math.max(15, Number(form.get("durata") ?? 60)));
+  const posti = Math.min(40, Math.max(1, Number(form.get("posti") ?? 1)));
+
+  await sql()`
+    insert into disponibilita (id, giorno, ora, durata, posti)
+    values (${id()}, ${giorno}, ${ora}, ${durata}, ${posti})
+  `;
+  revalidatePath("/", "layout");
+}
+
+export async function eliminaDisponibilita(form: FormData) {
+  const did = testo(form.get("id"), 40);
+  if (!did) return;
+  await sql()`delete from disponibilita where id = ${did}`;
+  revalidatePath("/", "layout");
+}
+
+/* ---------------- prenotazioni ---------------- */
+
+/**
+ * Chiamata dalla pagina pubblica, quindi da chiunque abbia il link: ogni
+ * dato va trattato come non fidato e i posti vanno ricontrolati qui, non
+ * solo a video.
+ */
+export async function creaPrenotazione(
+  _stato: string | null,
+  form: FormData
+): Promise<string> {
+  // Campo esca: i moduli compilati dai bot lo riempiono, le persone no.
+  if (testo(form.get("azienda"), 100)) return "ok";
+
+  const nome = testo(form.get("nome"), 60);
+  const telefono = testo(form.get("telefono"), 30);
+  const note = testo(form.get("note"), 200);
+  const settimana = testo(form.get("settimana"), 10);
+  const ora = String(form.get("ora") ?? "");
+  const giorno = Number(form.get("giorno") ?? -1);
+
+  if (nome.length < 2) return "Scrivi il tuo nome.";
+  if (telefono.replace(/\D/g, "").length < 8) return "Serve un numero di telefono valido.";
+
+  const lunedi = lunediDaChiave(settimana);
+  if (!lunedi || giorno < 0 || giorno > 6 || !/^\d{2}:\d{2}$/.test(ora)) {
+    return "Orario non valido: ricarica la pagina e riprova.";
+  }
+
+  const db = sql();
+
+  // La fascia dev'essere una di quelle aperte dal trainer.
+  const fasce = (await db`
+    select durata, posti from disponibilita where giorno = ${giorno} and ora = ${ora}
+  `) as { durata: number; posti: number }[];
+  if (!fasce.length) return "Questo orario non è più disponibile.";
+  const { durata, posti } = fasce[0];
+
+  // Niente prenotazioni per settimane gia' passate.
+  const fineSettimana = addGiorni(lunedi, 6);
+  fineSettimana.setHours(23, 59, 59, 999);
+  if (fineSettimana.getTime() < Date.now()) return "Questa settimana è già passata.";
+
+  // Stesso numero, stessa fascia: e' un doppio invio, non una seconda persona.
+  const gia = (await db`
+    select id from prenotazioni
+    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora}
+      and stato = 'attesa' and replace(replace(telefono,' ',''),'-','') = ${telefono.replace(/[\s-]/g, "")}
+  `) as { id: string }[];
+  if (gia.length) return "Hai già una richiesta in attesa per questo orario.";
+
+  // Posti: iscritti in agenda + richieste in attesa.
+  const iscritti = (await db`
+    select count(sc.cliente_id)::int as n
+    from sessioni s left join sessione_clienti sc on sc.sessione_id = s.id
+    where s.settimana = ${settimana} and s.giorno = ${giorno} and s.ora = ${ora}
+  `) as { n: number }[];
+  const attesa = (await db`
+    select count(*)::int as n from prenotazioni
+    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora} and stato = 'attesa'
+  `) as { n: number }[];
+  if ((iscritti[0]?.n ?? 0) + (attesa[0]?.n ?? 0) >= posti) {
+    return "Qualcuno ha appena preso l'ultimo posto: scegli un altro orario.";
+  }
+
+  await db`
+    insert into prenotazioni (id, settimana, data, giorno, ora, durata, nome, telefono, note)
+    values (${id()}, ${settimana}, ${iso(addGiorni(lunedi, giorno))}, ${giorno}, ${ora},
+            ${durata}, ${nome}, ${telefono}, ${note})
+  `;
+  revalidatePath("/", "layout");
+  return "ok";
+}
+
+/** Il trainer accetta: la persona entra fra i clienti e nell'allenamento. */
+export async function accettaPrenotazione(form: FormData) {
+  const pid = testo(form.get("id"), 40);
+  if (!pid) return;
+
+  const db = sql();
+  const righe = (await db`select * from prenotazioni where id = ${pid} and stato = 'attesa'`) as Record<string, unknown>[];
+  if (!righe.length) return;
+  const p = righe[0];
+
+  const telefono = String(p.telefono ?? "");
+  const solocifre = telefono.replace(/\D/g, "");
+
+  // Cliente gia' in rubrica con lo stesso numero? Si riusa, senza doppioni.
+  let clienteId = "";
+  if (solocifre) {
+    const trovati = (await db`
+      select id from clienti
+      where regexp_replace(telefono, '[^0-9]', '', 'g') = ${solocifre}
+      limit 1
+    `) as { id: string }[];
+    if (trovati.length) clienteId = trovati[0].id;
+  }
+  if (!clienteId) {
+    clienteId = id();
+    await db`
+      insert into clienti (id, nome, cognome, telefono, note)
+      values (${clienteId}, ${String(p.nome ?? "")}, '', ${telefono},
+              ${String(p.note ?? "") ? `Dal link pubblico: ${String(p.note)}` : "Arrivato dal link pubblico"})
+    `;
+  }
+
+  const settimana = String(p.settimana);
+  const giorno = Number(p.giorno);
+  const ora = String(p.ora).slice(0, 5);
+
+  // La data si ricalcola da settimana e giorno: il valore grezzo che arriva
+  // dal database e' un oggetto Date, e passarlo come testo produce una data
+  // che Postgres non sa leggere.
+  const lunedi = lunediDaChiave(settimana);
+  if (!lunedi) return;
+  const data = iso(addGiorni(lunedi, giorno));
+
+  // La seduta a quel giorno e a quell'ora: si riusa se c'e' gia'.
+  const esistenti = (await db`
+    select id from sessioni
+    where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora}
+    limit 1
+  `) as { id: string }[];
+
+  let sessioneId = esistenti[0]?.id ?? "";
+  if (!sessioneId) {
+    sessioneId = id();
+    await db`
+      insert into sessioni (id, settimana, data, giorno, ora, durata, note)
+      values (${sessioneId}, ${settimana}, ${data}, ${giorno}, ${ora}, ${Number(p.durata)}, '')
+    `;
+  }
+  await db`
+    insert into sessione_clienti (sessione_id, cliente_id)
+    values (${sessioneId}, ${clienteId})
+    on conflict do nothing
+  `;
+  await db`update prenotazioni set stato = 'accettata' where id = ${pid}`;
+  revalidatePath("/", "layout");
+}
+
+export async function rifiutaPrenotazione(form: FormData) {
+  const pid = testo(form.get("id"), 40);
+  if (!pid) return;
+  await sql()`update prenotazioni set stato = 'rifiutata' where id = ${pid}`;
+  revalidatePath("/", "layout");
+}

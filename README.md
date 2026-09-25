@@ -112,6 +112,33 @@ Chi non ha il numero in anagrafica ha il tasto "Copia" al posto di "WhatsApp".
 
 ---
 
+## Il link pubblico per le prenotazioni
+
+`/prenota` — per esempio `gestionale-nico.vercel.app/prenota` — è l'unica pagina
+fuori dal login. Si dà ai clienti, anche su WhatsApp o Instagram.
+
+**Cosa vede chi lo apre:** solo le fasce che il trainer ha aperto e quanti posti
+restano ("2 posti su 3"). Mai un nome, un numero o un allenamento altrui. Le
+fasce già passate e quelle al completo non sono selezionabili.
+
+**Come si aprono le fasce:** Impostazioni → *Prenotazioni dal link pubblico*.
+Si sceglie giorno, ora, durata e quanti posti, e la fascia si ripete ogni
+settimana. Da lì si copia anche il link.
+
+**Cosa succede a una prenotazione:** finisce in *Richieste*, con un pallino nel
+menu. Finché il trainer non decide, il posto resta impegnato e non lo vede
+nessun altro. Accettando, la persona entra in agenda a quell'ora e finisce fra
+i clienti; se ha lo stesso numero di una scheda già presente viene riusata
+quella, senza doppioni.
+
+**Contro gli abusi:** il modulo ha un campo esca contro i moduli compilati
+automaticamente, i posti vengono ricontrollati sul server e non solo a video, e
+lo stesso numero non può avere due richieste in attesa per la stessa fascia.
+Resta comunque un link pubblico: se gira troppo, basta chiudere le fasce da
+Impostazioni per fermare le prenotazioni.
+
+---
+
 ## Struttura
 
 ```
@@ -123,14 +150,18 @@ src/lib/db.ts          letture dal database
 src/lib/date.ts        settimane ISO, giorni, orari
 src/lib/messaggio.ts   testo dei messaggi e numeri in formato wa.me
 src/actions/index.ts   tutte le scritture (server action)
-src/app/               pagine: agenda, clienti, impostazioni, login
+src/app/               pagine: agenda, clienti, richieste, impostazioni,
+                       login e /prenota (l'unica pubblica)
 src/components/        interfaccia
 legacy/artifact.html   la prima versione, pagina singola — solo storico
 ```
 
-Il database ha quattro tabelle: `clienti`, `sessioni`, `sessione_clienti`
-(chi si allena in quale seduta) e `config` (riga unica con nome del trainer,
-prefisso telefonico, fascia oraria dell'agenda e testo del messaggio).
+Il database ha sette tabelle: `clienti`, `sessioni`, `sessione_clienti` (chi si
+allena in quale seduta), `config` (riga unica con nome del trainer, prefisso
+telefonico, fascia oraria dell'agenda e testo del messaggio), `invii` (chi è
+già stato avvisato, con l'impronta degli orari spediti), `disponibilita` (le
+fasce aperte alle prenotazioni) e `prenotazioni` (le richieste dal link
+pubblico).
 
 Eliminando un cliente, la cancellazione a cascata lo toglie da sé da tutti gli
 allenamenti in cui era inserito.

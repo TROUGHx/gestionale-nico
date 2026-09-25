@@ -1,7 +1,7 @@
 import AgendaClient from "@/components/AgendaClient";
 import Shell from "@/components/Shell";
 import ErroreDb from "@/components/ErroreDb";
-import { leggiClienti, leggiConfig, leggiInvii, leggiSessioni } from "@/lib/db";
+import { contaRichieste, leggiClienti, leggiConfig, leggiInvii, leggiSessioni } from "@/lib/db";
 import { chiaveSettimana, iso, lunediDaChiave, lunediDi } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
@@ -16,15 +16,16 @@ export default async function Pagina({
   const settimana = chiaveSettimana(lunedi);
 
   try {
-    const [clienti, sessioni, config, invii] = await Promise.all([
+    const [clienti, sessioni, config, invii, richieste] = await Promise.all([
       leggiClienti(),
       leggiSessioni(settimana),
       leggiConfig(),
       leggiInvii(settimana),
+      contaRichieste(),
     ]);
 
     return (
-      <Shell nomePt={config.nomePt}>
+      <Shell nomePt={config.nomePt} richieste={richieste}>
         <AgendaClient
           lunediIso={iso(lunedi)}
           settimana={settimana}

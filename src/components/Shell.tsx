@@ -7,14 +7,18 @@ import { esci } from "@/actions";
 const VOCI = [
   { href: "/", label: "Agenda" },
   { href: "/clienti", label: "Clienti" },
+  { href: "/richieste", label: "Richieste" },
   { href: "/impostazioni", label: "Impostazioni" },
 ];
 
 export default function Shell({
   nomePt,
+  richieste = 0,
   children,
 }: {
   nomePt: string;
+  /** Quante prenotazioni aspettano una risposta: il pallino nel menu. */
+  richieste?: number;
   children: React.ReactNode;
 }) {
   const path = usePathname();
@@ -35,6 +39,11 @@ export default function Shell({
                 aria-current={path === v.href ? "page" : undefined}
               >
                 {v.label}
+                {v.href === "/richieste" && richieste > 0 ? (
+                  <span className="pallino" aria-label={`${richieste} in attesa`}>
+                    {richieste}
+                  </span>
+                ) : null}
               </Link>
             ))}
           </nav>

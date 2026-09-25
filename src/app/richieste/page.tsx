@@ -1,0 +1,36 @@
+import RichiesteClient from "@/components/RichiesteClient";
+import Shell from "@/components/Shell";
+import ErroreDb from "@/components/ErroreDb";
+import { contaRichieste, leggiClienti, leggiConfig, leggiRichieste } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
+
+export default async function Pagina() {
+  try {
+    const [richieste, config, clienti, quante] = await Promise.all([
+      leggiRichieste(),
+      leggiConfig(),
+      leggiClienti(),
+      contaRichieste(),
+    ]);
+
+    // Chi ha gia' una scheda con lo stesso numero: utile da mostrare, cosi'
+    // si sa che accettando non nasce un doppione.
+    const soloCifre = (t: string) => t.replace(/\D/g, "");
+    const noti: Record<string, string> = {};
+    for (const r of richieste) {
+      const n = soloCifre(r.telefono);
+      if (!n) continue;
+      const c = clienti.find((x) => soloCifre(x.telefono) === n);
+      if (c) noti[r.id] = `${c.nome} ${c.cognome}`.trim();
+    }
+
+    return (
+      <Shell nomePt={config.nomePt} richieste={quante}>
+        <RichiesteClient richieste={richieste} giaClienti={noti} />
+      </Shell>
+    );
+  } catch (e) {
+    return <ErroreDb errore={e} />;
+  }
+}

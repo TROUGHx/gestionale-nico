@@ -209,6 +209,14 @@ a{color:inherit}
 .btn .conta{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:rgba(255,255,255,.28);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .btn .conta.ok{background:rgba(255,255,255,.22)}
 
+/* ---------- prenotazioni pubbliche ---------- */
+.nav a{position:relative}
+.pallino{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;margin-left:5px;border-radius:999px;background:var(--warn);color:#fff;font-size:10.5px;font-weight:700;font-variant-numeric:tabular-nums;vertical-align:1px}
+.slot:disabled{cursor:default;opacity:.5}
+.slot:disabled:hover{background:none}
+.slot .scegli{align-self:center;font-size:12.5px;font-weight:600;color:var(--accent);white-space:nowrap}
+.tick.neutro{color:var(--accent-ink);background:var(--accent-soft)}
+
 /* ---------- telefono: barra in alto su due righe ---------- */
 @media (max-width:560px){
   /* Il campo piu' largo (il giorno) prende una riga sua; gli altri si

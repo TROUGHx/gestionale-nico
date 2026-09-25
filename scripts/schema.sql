@@ -45,6 +45,35 @@ create table if not exists config (
   template   text not null default ''
 );
 
+-- Fasce che il trainer apre alle prenotazioni dal link pubblico. Sono
+-- settimanali e si ripetono: giorno 0-6, ora di inizio, durata e posti.
+create table if not exists disponibilita (
+  id     text primary key,
+  giorno int  not null,
+  ora    text not null,
+  durata int  not null default 60,
+  posti  int  not null default 1
+);
+
+-- Richieste arrivate dal link pubblico, in attesa che il trainer le accetti.
+-- Restano qui anche dopo: servono da storico di chi ha chiesto cosa.
+create table if not exists prenotazioni (
+  id        text        primary key,
+  settimana text        not null,
+  data      date        not null,
+  giorno    int         not null,
+  ora       text        not null,
+  durata    int         not null default 60,
+  nome      text        not null,
+  telefono  text        not null default '',
+  note      text        not null default '',
+  stato     text        not null default 'attesa',
+  creato    timestamptz not null default now()
+);
+
+create index if not exists prenotazioni_stato_idx on prenotazioni (stato);
+create index if not exists prenotazioni_settimana_idx on prenotazioni (settimana, giorno, ora);
+
 -- Chi e' gia' stato avvisato, settimana per settimana. L'impronta registra
 -- gli orari effettivamente spediti: se poi l'agenda cambia non corrisponde
 -- piu' e la persona torna fra quelle da avvisare.

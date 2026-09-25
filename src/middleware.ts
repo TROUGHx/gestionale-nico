@@ -4,7 +4,11 @@ import { COOKIE, tokenValido } from "@/lib/auth";
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
 
-  if (pathname.startsWith("/login")) return NextResponse.next();
+  // /prenota e' la pagina pubblica: chi si prenota non ha (ne' deve avere)
+  // le credenziali del gestionale.
+  if (pathname.startsWith("/login") || pathname.startsWith("/prenota")) {
+    return NextResponse.next();
+  }
 
   const ok = await tokenValido(req.cookies.get(COOKIE)?.value);
   if (ok) return NextResponse.next();

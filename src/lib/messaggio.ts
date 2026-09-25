@@ -35,7 +35,17 @@ export type Destinatario = {
   sedute: number;
   numero: string;
   testo: string;
+  /** Riassunto degli orari: cambia se cambia anche solo un allenamento. */
+  impronta: string;
 };
+
+/** Hash corto e stabile delle righe di orario (djb2). */
+export function improntaOrari(righe: string[]) {
+  let h = 5381;
+  const s = righe.join("\n");
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
 
 /** Un messaggio per ogni cliente che compare almeno una volta nella settimana. */
 export function destinatariSettimana(
@@ -70,6 +80,7 @@ export function destinatariSettimana(
       sedute: sue.length,
       numero: numeroWa(c.telefono, config.prefisso),
       testo: componiMessaggio(c.nome || nomeCompleto(c), righe, lunedi, config),
+      impronta: improntaOrari(righe),
     });
   }
   return out;

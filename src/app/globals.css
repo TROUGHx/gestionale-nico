@@ -191,7 +191,6 @@ a{color:inherit}
 .sendrow .si .n{font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px}
 .sendrow .si .m{font-family:var(--font-m);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .sendrow .si .m.missing{color:var(--warn)}
-.tick{color:var(--wa);font-weight:700;font-size:13px;white-space:nowrap}
 .preview{overflow-wrap:anywhere;font-family:var(--font-m);font-size:12px;line-height:1.55;white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--line-strong);border-radius:10px;padding:11px;max-height:170px;overflow-y:auto;color:var(--ink-2)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--ground);padding:9px 16px;border-radius:999px;font-size:13.5px;font-weight:600;z-index:200;box-shadow:var(--shadow-lift)}
 
@@ -201,6 +200,14 @@ a{color:inherit}
 .logincard .lg{font-family:var(--font-d);font-weight:700;font-size:22px;letter-spacing:-.02em}
 .logincard .ls{color:var(--muted);font-size:14px;margin:0}
 .err{background:var(--warn-soft);border:1px solid var(--warn);color:var(--warn);border-radius:9px;padding:9px 11px;font-size:13.5px}
+
+/* ---------- stato degli invii ---------- */
+.tick{color:var(--wa);font-weight:700;font-size:12px;white-space:nowrap;background:var(--wa-soft);border-radius:999px;padding:1px 8px}
+.tick.warn{color:var(--warn);background:var(--warn-soft)}
+.banner.ok{background:var(--wa-soft);border-color:var(--wa);color:var(--wa)}
+.sezione{font-size:11.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);margin-top:2px}
+.btn .conta{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:rgba(255,255,255,.28);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.btn .conta.ok{background:rgba(255,255,255,.22)}
 
 /* ---------- telefono: barra in alto su due righe ---------- */
 @media (max-width:560px){

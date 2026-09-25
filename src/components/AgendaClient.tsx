@@ -4,7 +4,9 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import Modal from "./Modal";
 import InvioModal from "./InvioModal";
+import { improntaOrari } from "@/lib/messaggio";
 import { caricaEsempio, eliminaSessione, salvaSessione } from "@/actions";
+import type { Invio } from "@/lib/db";
 import {
   DAYS,
   DAYS_S,
@@ -34,12 +36,14 @@ export default function AgendaClient({
   clienti,
   sessioni,
   config,
+  invii,
 }: {
   lunediIso: string;
   settimana: string;
   clienti: Cliente[];
   sessioni: Sessione[];
   config: Config;
+  invii: Record<string, Invio>;
 }) {
   const lunedi = useMemo(() => new Date(`${lunediIso}T00:00:00`), [lunediIso]);
   const [bozza, setBozza] = useState<Bozza | null>(null);
@@ -52,6 +56,29 @@ export default function AgendaClient({
   const fine = config.oraFine * 60;
   const altezza = (fine - inizio) * PXMIN;
   const presenze = sessioni.reduce((n, x) => n + x.clienti.length, 0);
+
+  // Quante persone della settimana non hanno ancora ricevuto i loro orari.
+  const daAvvisare = useMemo(() => {
+    const perCliente = new Map<string, Sessione[]>();
+    for (const sess of sessioni) {
+      for (const cid of sess.clienti) {
+        perCliente.set(cid, [...(perCliente.get(cid) ?? []), sess]);
+      }
+    }
+    let n = 0;
+    for (const c of clienti) {
+      const sue = perCliente.get(c.id);
+      if (!sue?.length) continue;
+      const righe = sue
+        .sort((a, b) => a.giorno - b.giorno || minuti(a.ora) - minuti(b.ora))
+        .map((x) => {
+          const fine = orario(minuti(x.ora) + x.durata);
+          return `• ${DAYS_S[x.giorno]} ${ddmm(addGiorni(lunedi, x.giorno))} · ${x.ora}–${fine}${x.note ? ` (${x.note})` : ""}`;
+        });
+      if (invii[c.id]?.impronta !== improntaOrari(righe)) n++;
+    }
+    return n;
+  }, [clienti, sessioni, invii, lunedi]);
 
   const prec = chiaveSettimana(addGiorni(lunedi, -7));
   const succ = chiaveSettimana(addGiorni(lunedi, 7));
@@ -123,6 +150,8 @@ export default function AgendaClient({
         </span>
         <button className="btn wa" type="button" onClick={() => setInvio(true)}>
           Invia orari su WhatsApp
+          {daAvvisare > 0 ? <span className="conta">{daAvvisare}</span> : null}
+          {daAvvisare === 0 && presenze > 0 ? <span className="conta ok">✓</span> : null}
         </button>
       </div>
 
@@ -300,6 +329,7 @@ export default function AgendaClient({
           sessioni={sessioni}
           lunediIso={lunediIso}
           config={config}
+          invii={invii}
           onClose={() => setInvio(false)}
         />
       ) : null}

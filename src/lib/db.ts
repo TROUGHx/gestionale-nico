@@ -84,3 +84,26 @@ export async function leggiConfig(): Promise<Config> {
 }
 
 export { client as sql };
+
+export type Invio = { impronta: string; inviatoIl: string };
+
+/** Chi e' gia' stato avvisato per questa settimana, con cosa gli era stato mandato. */
+export async function leggiInvii(settimana: string): Promise<Record<string, Invio>> {
+  const sql = client();
+  const righe = (await sql`
+    select cliente_id, impronta, inviato_il
+    from invii where settimana = ${settimana}
+  `) as Record<string, unknown>[];
+
+  const out: Record<string, Invio> = {};
+  for (const r of righe) {
+    out[String(r.cliente_id)] = {
+      impronta: String(r.impronta),
+      inviatoIl:
+        r.inviato_il instanceof Date
+          ? r.inviato_il.toISOString()
+          : String(r.inviato_il),
+    };
+  }
+  return out;
+}

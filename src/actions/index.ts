@@ -216,3 +216,31 @@ export async function caricaEsempio(form: FormData) {
   }
   revalidatePath("/", "layout");
 }
+
+/* ---------------- invii su WhatsApp ---------------- */
+
+/** Registra che una persona e' stata avvisata, con gli orari che le sono arrivati. */
+export async function segnaInviato(form: FormData) {
+  const settimana = testo(form.get("settimana"), 10);
+  const cliente = testo(form.get("cliente"), 40);
+  const impronta = testo(form.get("impronta"), 20);
+  if (!settimana || !cliente || !impronta) return;
+
+  await sql()`
+    insert into invii (settimana, cliente_id, impronta, inviato_il)
+    values (${settimana}, ${cliente}, ${impronta}, now())
+    on conflict (settimana, cliente_id) do update set
+      impronta = excluded.impronta, inviato_il = excluded.inviato_il
+  `;
+  revalidatePath("/", "layout");
+}
+
+/** Toglie la spunta: la persona torna fra quelle da avvisare. */
+export async function annullaInvio(form: FormData) {
+  const settimana = testo(form.get("settimana"), 10);
+  const cliente = testo(form.get("cliente"), 40);
+  if (!settimana || !cliente) return;
+
+  await sql()`delete from invii where settimana = ${settimana} and cliente_id = ${cliente}`;
+  revalidatePath("/", "layout");
+}

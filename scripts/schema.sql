@@ -45,6 +45,17 @@ create table if not exists config (
   template   text not null default ''
 );
 
+-- Chi e' gia' stato avvisato, settimana per settimana. L'impronta registra
+-- gli orari effettivamente spediti: se poi l'agenda cambia non corrisponde
+-- piu' e la persona torna fra quelle da avvisare.
+create table if not exists invii (
+  settimana  text not null,
+  cliente_id text not null references clienti (id) on delete cascade,
+  impronta   text not null,
+  inviato_il timestamptz not null default now(),
+  primary key (settimana, cliente_id)
+);
+
 -- Sedute doppie nello stesso giorno e alla stessa ora: le persone confluiscono
 -- nella piu' vecchia e le altre righe spariscono. Rieseguibile: dopo la prima
 -- volta non trova piu' nulla da unire.

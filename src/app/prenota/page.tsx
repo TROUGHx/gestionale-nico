@@ -1,9 +1,13 @@
+import AccessoPubblico from "@/components/AccessoPubblico";
 import PrenotaClient from "@/components/PrenotaClient";
+import { utenteCorrente } from "@/actions";
 import {
   leggiAttesaSettimana,
   leggiConfig,
   leggiDisponibilita,
   leggiOccupazione,
+  leggiPrenotazioniUtente,
+  leggiUtente,
 } from "@/lib/db";
 import { addGiorni, chiaveSettimana, iso, lunediDi } from "@/lib/date";
 
@@ -25,11 +29,17 @@ export default async function Pagina() {
   );
 
   try {
-    const [config, fasce, occupazione, attesa] = await Promise.all([
-      leggiConfig(),
+    const uid = await utenteCorrente();
+    const config = await leggiConfig();
+
+    const utente = uid ? await leggiUtente(uid) : null;
+    if (!utente) return <AccessoPubblico nomePt={config.nomePt} />;
+
+    const [fasce, occupazione, attesa, mie] = await Promise.all([
       leggiDisponibilita(),
       leggiOccupazione(settimane),
       leggiAttesaSettimana(settimane),
+      leggiPrenotazioniUtente(utente.id),
     ]);
 
     // In attesa: contano come posto occupato, ma nessun dato di chi ha
@@ -48,6 +58,8 @@ export default async function Pagina() {
         fasce={fasce}
         occupazione={occupazione}
         inAttesa={inAttesa}
+        utente={utente}
+        mie={mie}
       />
     );
   } catch {

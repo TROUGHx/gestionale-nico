@@ -117,9 +117,24 @@ Chi non ha il numero in anagrafica ha il tasto "Copia" al posto di "WhatsApp".
 `/prenota` — per esempio `gestionale-nico.vercel.app/prenota` — è l'unica pagina
 fuori dal login. Si dà ai clienti, anche su WhatsApp o Instagram.
 
-**Cosa vede chi lo apre:** solo le fasce che il trainer ha aperto e quanti posti
-restano ("2 posti su 3"). Mai un nome, un numero o un allenamento altrui. Le
-fasce già passate e quelle al completo non sono selezionabili.
+**Serve un account.** Chi apre il link si registra con nome, cognome, email,
+telefono e password, oppure accede se l'ha già fatto. Il telefono è
+obbligatorio: senza, il trainer non può mandargli gli orari su WhatsApp.
+
+**Cosa vede una volta dentro:** i propri allenamenti (in attesa o confermati) e
+solo le fasce che il trainer ha aperto, con quanti posti restano ("2 posti su
+3"). Mai un nome, un numero o un allenamento di qualcun altro. Le fasce già
+passate e quelle al completo non sono selezionabili.
+
+**Le password** non sono mai salvate in chiaro: si conserva solo un'impronta
+PBKDF2-SHA256 con 210.000 giri e sale diverso per ciascuno, calcolata con la
+Web Crypto (nessuna libreria esterna). Il cookie di sessione dura 60 giorni ed
+è `httpOnly`, quindi JavaScript non può leggerlo né cancellarlo.
+
+**Password dimenticata:** non c'è il recupero via email, che richiederebbe un
+servizio esterno a pagamento. Il trainer va in *Clienti → Account online*,
+preme **Nuova password**, e la password generata compare una volta sola: la
+manda lui su WhatsApp. Quella vecchia smette di funzionare all'istante.
 
 **Come si aprono le fasce:** Impostazioni → *Prenotazioni dal link pubblico*.
 Si sceglie giorno, ora, durata e quanti posti, e la fascia si ripete ogni

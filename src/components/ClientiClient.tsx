@@ -2,17 +2,26 @@
 
 import { useRef, useState } from "react";
 import Modal from "./Modal";
-import { aggiornaCliente, caricaEsempio, creaCliente, eliminaCliente } from "@/actions";
+import {
+  aggiornaCliente,
+  caricaEsempio,
+  creaCliente,
+  eliminaCliente,
+  nuovaPasswordUtente,
+} from "@/actions";
+import type { Utente } from "@/lib/db";
 import { type Cliente, nomeCompleto } from "@/lib/types";
 
 export default function ClientiClient({
   clienti,
   sedute,
   settimana,
+  utenti,
 }: {
   clienti: Cliente[];
   sedute: Record<string, number>;
   settimana: string;
+  utenti: Utente[];
 }) {
   const [inModifica, setInModifica] = useState<Cliente | null>(null);
   const [daEliminare, setDaEliminare] = useState<Cliente | null>(null);
@@ -108,6 +117,8 @@ export default function ClientiClient({
         </div>
       )}
 
+      <AccountOnline utenti={utenti} />
+
       {inModifica ? (
         <Modal titolo="Modifica cliente" onClose={() => setInModifica(null)}>
           <form
@@ -189,5 +200,70 @@ export default function ClientiClient({
         </Modal>
       ) : null}
     </>
+  );
+}
+
+/* ---------------- account creati dal link pubblico ---------------- */
+
+function AccountOnline({ utenti }: { utenti: Utente[] }) {
+  const [nuove, setNuove] = useState<Record<string, string>>({});
+
+  if (!utenti.length) {
+    return (
+      <div className="card" style={{ padding: 14, marginTop: 16 }}>
+        <h2 style={{ fontSize: 16, marginBottom: 6 }}>Account online</h2>
+        <p className="hint" style={{ margin: 0 }}>
+          Nessuno si è ancora registrato dal link pubblico. Quando lo faranno, li trovi
+          qui e da qui puoi assegnare loro una password nuova.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="card" style={{ padding: 14, marginTop: 16 }}>
+      <h2 style={{ fontSize: 16, marginBottom: 6 }}>Account online ({utenti.length})</h2>
+      <p className="hint" style={{ marginTop: 0, marginBottom: 11 }}>
+        Chi si è registrato dal link pubblico. Non esiste il recupero password via email:
+        se qualcuno la dimentica, gliene assegni una nuova da qui e gliela mandi tu.
+      </p>
+
+      <div className="sendlist">
+        {utenti.map((u) => {
+          const nuova = nuove[u.id];
+          return (
+            <div key={u.id} className="sendrow">
+              <div className="si">
+                <div className="n">
+                  <span>{`${u.nome} ${u.cognome}`.trim()}</span>
+                  {u.clienteId ? <span className="tick neutro">in rubrica</span> : null}
+                </div>
+                <div className="m">
+                  {u.email} · {u.telefono || "numero mancante"}
+                </div>
+                {nuova ? (
+                  <div className="m" style={{ color: "var(--wa)" }}>
+                    Password nuova: <strong>{nuova}</strong> — mandagliela, non la rivedrai
+                    più.
+                  </div>
+                ) : null}
+              </div>
+
+              <form
+                action={async (fd) => {
+                  const generata = await nuovaPasswordUtente(fd);
+                  if (generata) setNuove((p) => ({ ...p, [u.id]: generata }));
+                }}
+              >
+                <input type="hidden" name="id" value={u.id} />
+                <button className="btn sm" type="submit">
+                  Nuova password
+                </button>
+              </form>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

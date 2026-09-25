@@ -2,9 +2,9 @@
 
 import { useActionState, useMemo, useState } from "react";
 import Modal from "./Modal";
-import { creaPrenotazione } from "@/actions";
+import { creaPrenotazione, esciUtente } from "@/actions";
 import { DAYS, addGiorni, ddmm, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
-import type { Disponibilita } from "@/lib/db";
+import type { Disponibilita, Prenotazione, Utente } from "@/lib/db";
 
 type Scelta = { settimana: string; giorno: number; ora: string; durata: number };
 
@@ -15,6 +15,8 @@ export default function PrenotaClient({
   fasce,
   occupazione,
   inAttesa,
+  utente,
+  mie,
 }: {
   nomePt: string;
   lunediIso: string;
@@ -22,6 +24,8 @@ export default function PrenotaClient({
   fasce: Disponibilita[];
   occupazione: Record<string, number>;
   inAttesa: Record<string, number>;
+  utente: Utente;
+  mie: Prenotazione[];
 }) {
   const [indice, setIndice] = useState(0);
   const [scelta, setScelta] = useState<Scelta | null>(null);
@@ -68,8 +72,13 @@ export default function PrenotaClient({
             <span className="brand-mark">
               {nomePt ? `Allenamenti con ${nomePt}` : "Prenota un allenamento"}
             </span>
-            <span className="brand-sub">prenotazioni</span>
+            <span className="brand-sub">{utente.nome}</span>
           </div>
+          <form action={esciUtente} style={{ marginLeft: "auto" }}>
+            <button className="logout" type="submit">
+              Esci
+            </button>
+          </form>
         </div>
       </div>
 
@@ -102,6 +111,8 @@ export default function PrenotaClient({
             </span>
           </div>
         </div>
+
+        <MieiAllenamenti mie={mie} nomePt={nomePt} />
 
         <p className="hint" style={{ marginBottom: 14 }}>
           Scegli una fascia libera e manda la richiesta. Ti confermerà{" "}
@@ -200,6 +211,40 @@ export default function PrenotaClient({
   );
 }
 
+/** Le richieste dell'utente, cosi' sa a che punto e' senza dover chiedere. */
+function MieiAllenamenti({ mie, nomePt }: { mie: Prenotazione[]; nomePt: string }) {
+  const rilevanti = mie.filter((p) => p.stato !== "rifiutata").slice(0, 6);
+  if (!rilevanti.length) return null;
+
+  return (
+    <div className="card" style={{ padding: "4px 0", marginBottom: 16 }}>
+      <div className="sezione" style={{ padding: "8px 13px 4px" }}>
+        I tuoi allenamenti
+      </div>
+      {rilevanti.map((p) => {
+        const [a, m, g] = p.data.split("-");
+        return (
+          <div key={p.id} className="sendrow" style={{ background: "none" }}>
+            <div className="si">
+              <div className="n">
+                <span>
+                  {DAYS[p.giorno]} {g}/{m}/{a} alle {p.ora}
+                </span>
+                <span className={`tick ${p.stato === "accettata" ? "" : "attesa"}`}>
+                  {p.stato === "accettata" ? "✓ confermato" : "in attesa"}
+                </span>
+              </div>
+              {p.stato === "attesa" ? (
+                <div className="m">{nomePt || "Il trainer"} non ha ancora risposto.</div>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function FormPrenotazione({
   scelta,
   lunedi,
@@ -248,17 +293,8 @@ function FormPrenotazione({
         />
 
         <div className="field">
-          <label htmlFor="pNome">Nome e cognome</label>
-          <input id="pNome" name="nome" type="text" required autoFocus autoComplete="name" />
-        </div>
-        <div className="field">
-          <label htmlFor="pTel">Telefono</label>
-          <input id="pTel" name="telefono" type="tel" required autoComplete="tel" />
-          <span className="hint">Serve al trainer per confermarti l&apos;allenamento.</span>
-        </div>
-        <div className="field">
           <label htmlFor="pNote">Qualcosa da segnalare (facoltativo)</label>
-          <input id="pNote" name="note" type="text" placeholder="es. primo allenamento" />
+          <input id="pNote" name="note" type="text" placeholder="es. primo allenamento" autoFocus />
         </div>
 
         {errore ? <div className="err">{errore}</div> : null}

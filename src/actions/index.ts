@@ -5,6 +5,17 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { COOKIE, COOKIE_OPTS, creaToken, passwordCorretta } from "@/lib/auth";
+import {
+  COOKIE_UTENTE,
+  COOKIE_UTENTE_OPTS,
+  emailNormalizzata,
+  emailValida,
+  improntaPassword,
+  passwordCombacia,
+  passwordProvvisoria,
+  tokenUtente,
+  utenteDalToken,
+} from "@/lib/utenti";
 import { addGiorni, chiaveSettimana, iso, lunediDaChiave } from "@/lib/date";
 import { type Config } from "@/lib/types";
 
@@ -281,15 +292,22 @@ export async function creaPrenotazione(
   // Campo esca: i moduli compilati dai bot lo riempiono, le persone no.
   if (testo(form.get("azienda"), 100)) return "ok";
 
-  const nome = testo(form.get("nome"), 60);
-  const telefono = testo(form.get("telefono"), 30);
+  // Si prenota solo da account: nome e telefono si prendono da li', non dal
+  // modulo, cosi' nessuno puo' prenotare a nome di un altro.
+  const uid = await utenteCorrente();
+  if (!uid) return "Accedi per prenotare.";
+
+  const suoi = (await sql()`
+    select nome, cognome, telefono from utenti where id = ${uid}
+  `) as { nome: string; cognome: string; telefono: string }[];
+  if (!suoi.length) return "Accedi per prenotare.";
+  const nome = `${suoi[0].nome} ${suoi[0].cognome}`.trim();
+  const telefono = suoi[0].telefono;
+
   const note = testo(form.get("note"), 200);
   const settimana = testo(form.get("settimana"), 10);
   const ora = String(form.get("ora") ?? "");
   const giorno = Number(form.get("giorno") ?? -1);
-
-  if (nome.length < 2) return "Scrivi il tuo nome.";
-  if (telefono.replace(/\D/g, "").length < 8) return "Serve un numero di telefono valido.";
 
   const lunedi = lunediDaChiave(settimana);
   if (!lunedi || giorno < 0 || giorno > 6 || !/^\d{2}:\d{2}$/.test(ora)) {
@@ -310,11 +328,11 @@ export async function creaPrenotazione(
   fineSettimana.setHours(23, 59, 59, 999);
   if (fineSettimana.getTime() < Date.now()) return "Questa settimana è già passata.";
 
-  // Stesso numero, stessa fascia: e' un doppio invio, non una seconda persona.
+  // Stesso account, stessa fascia: e' un doppio invio, non una seconda persona.
   const gia = (await db`
     select id from prenotazioni
     where settimana = ${settimana} and giorno = ${giorno} and ora = ${ora}
-      and stato = 'attesa' and replace(replace(telefono,' ',''),'-','') = ${telefono.replace(/[\s-]/g, "")}
+      and stato = 'attesa' and utente_id = ${uid}
   `) as { id: string }[];
   if (gia.length) return "Hai già una richiesta in attesa per questo orario.";
 
@@ -333,9 +351,9 @@ export async function creaPrenotazione(
   }
 
   await db`
-    insert into prenotazioni (id, settimana, data, giorno, ora, durata, nome, telefono, note)
+    insert into prenotazioni (id, settimana, data, giorno, ora, durata, nome, telefono, note, utente_id)
     values (${id()}, ${settimana}, ${iso(addGiorni(lunedi, giorno))}, ${giorno}, ${ora},
-            ${durata}, ${nome}, ${telefono}, ${note})
+            ${durata}, ${nome}, ${telefono}, ${note}, ${uid})
   `;
   revalidatePath("/", "layout");
   return "ok";
@@ -404,6 +422,13 @@ export async function accettaPrenotazione(form: FormData) {
     values (${sessioneId}, ${clienteId})
     on conflict do nothing
   `;
+  // L'account di chi ha prenotato punta d'ora in poi alla sua scheda in
+  // rubrica: serve al trainer per capire chi ha un accesso online.
+  const utenteId = p.utente_id ? String(p.utente_id) : "";
+  if (utenteId) {
+    await db`update utenti set cliente_id = ${clienteId} where id = ${utenteId}`;
+  }
+
   await db`update prenotazioni set stato = 'accettata' where id = ${pid}`;
   revalidatePath("/", "layout");
 }
@@ -413,4 +438,78 @@ export async function rifiutaPrenotazione(form: FormData) {
   if (!pid) return;
   await sql()`update prenotazioni set stato = 'rifiutata' where id = ${pid}`;
   revalidatePath("/", "layout");
+}
+
+/* ---------------- account di chi si prenota ---------------- */
+
+/** L'account collegato al cookie pubblico, oppure null. */
+export async function utenteCorrente() {
+  const store = await cookies();
+  return utenteDalToken(store.get(COOKIE_UTENTE)?.value);
+}
+
+export async function registrati(_stato: string | null, form: FormData): Promise<string> {
+  if (testo(form.get("azienda"), 100)) return "ok"; // campo esca per i bot
+
+  const nome = testo(form.get("nome"), 60);
+  const cognome = testo(form.get("cognome"), 60);
+  const email = emailNormalizzata(String(form.get("email") ?? ""));
+  const telefono = testo(form.get("telefono"), 30);
+  const password = String(form.get("password") ?? "");
+
+  if (nome.length < 2) return "Scrivi il tuo nome.";
+  if (!emailValida(email)) return "Controlla l'indirizzo email.";
+  if (telefono.replace(/\D/g, "").length < 8) return "Serve un numero di telefono valido.";
+  if (password.length < 8) return "La password deve avere almeno 8 caratteri.";
+
+  const db = sql();
+  const gia = (await db`select id from utenti where email = ${email}`) as { id: string }[];
+  if (gia.length) return "Esiste già un account con questa email: accedi invece di registrarti.";
+
+  const uid = id();
+  await db`
+    insert into utenti (id, nome, cognome, email, telefono, impronta)
+    values (${uid}, ${nome}, ${cognome}, ${email}, ${telefono}, ${await improntaPassword(password)})
+  `;
+
+  const store = await cookies();
+  store.set(COOKIE_UTENTE, await tokenUtente(uid), COOKIE_UTENTE_OPTS);
+  revalidatePath("/prenota");
+  return "ok";
+}
+
+export async function accedi(_stato: string | null, form: FormData): Promise<string> {
+  const email = emailNormalizzata(String(form.get("email") ?? ""));
+  const password = String(form.get("password") ?? "");
+  if (!email || !password) return "Inserisci email e password.";
+
+  const righe = (await sql()`
+    select id, impronta from utenti where email = ${email}
+  `) as { id: string; impronta: string }[];
+
+  // Stesso messaggio in entrambi i casi: non si rivela quali email esistono.
+  if (!righe.length || !(await passwordCombacia(password, righe[0].impronta))) {
+    return "Email o password non corretti.";
+  }
+
+  const store = await cookies();
+  store.set(COOKIE_UTENTE, await tokenUtente(righe[0].id), COOKIE_UTENTE_OPTS);
+  revalidatePath("/prenota");
+  return "ok";
+}
+
+export async function esciUtente() {
+  const store = await cookies();
+  store.delete(COOKIE_UTENTE);
+  redirect("/prenota");
+}
+
+/** Il trainer assegna una password nuova: l'unica via, non c'e' il recupero via email. */
+export async function nuovaPasswordUtente(form: FormData): Promise<string> {
+  const uid = testo(form.get("id"), 40);
+  if (!uid) return "";
+  const nuova = passwordProvvisoria();
+  await sql()`update utenti set impronta = ${await improntaPassword(nuova)} where id = ${uid}`;
+  revalidatePath("/", "layout");
+  return nuova;
 }

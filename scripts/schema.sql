@@ -55,6 +55,21 @@ create table if not exists disponibilita (
   posti  int  not null default 1
 );
 
+-- Account delle persone che si prenotano dal link pubblico. La password e'
+-- conservata solo come impronta PBKDF2, mai in chiaro. cliente_id collega
+-- l'account alla scheda in rubrica, quando il trainer accetta la prima
+-- prenotazione.
+create table if not exists utenti (
+  id         text        primary key,
+  nome       text        not null,
+  cognome    text        not null default '',
+  email      text        not null unique,
+  telefono   text        not null default '',
+  impronta   text        not null,
+  cliente_id text        references clienti (id) on delete set null,
+  creato     timestamptz not null default now()
+);
+
 -- Richieste arrivate dal link pubblico, in attesa che il trainer le accetti.
 -- Restano qui anche dopo: servono da storico di chi ha chiesto cosa.
 create table if not exists prenotazioni (
@@ -108,3 +123,6 @@ delete from sessioni s
 using principale p
 where p.settimana = s.settimana and p.giorno = s.giorno and p.ora = s.ora
   and s.id <> p.tenuta;
+
+-- Le prenotazioni sanno da quale account arrivano.
+alter table prenotazioni add column if not exists utente_id text references utenti (id) on delete set null;

@@ -223,3 +223,53 @@ export async function leggiOccupazione(
   }
   return out;
 }
+
+export type Utente = {
+  id: string;
+  nome: string;
+  cognome: string;
+  email: string;
+  telefono: string;
+  clienteId: string | null;
+  creato: string;
+};
+
+function mappaUtente(r: Record<string, unknown>): Utente {
+  return {
+    id: String(r.id),
+    nome: String(r.nome ?? ""),
+    cognome: String(r.cognome ?? ""),
+    email: String(r.email ?? ""),
+    telefono: String(r.telefono ?? ""),
+    clienteId: r.cliente_id ? String(r.cliente_id) : null,
+    creato: r.creato instanceof Date ? r.creato.toISOString() : String(r.creato),
+  };
+}
+
+export async function leggiUtente(id: string): Promise<Utente | null> {
+  const sql = client();
+  const righe = (await sql`
+    select id, nome, cognome, email, telefono, cliente_id, creato
+    from utenti where id = ${id}
+  `) as Record<string, unknown>[];
+  return righe.length ? mappaUtente(righe[0]) : null;
+}
+
+export async function leggiUtenti(): Promise<Utente[]> {
+  const sql = client();
+  const righe = (await sql`
+    select id, nome, cognome, email, telefono, cliente_id, creato
+    from utenti order by lower(trim(nome || ' ' || cognome))
+  `) as Record<string, unknown>[];
+  return righe.map(mappaUtente);
+}
+
+/** Le prenotazioni di un singolo account, dalla piu' recente. */
+export async function leggiPrenotazioniUtente(utenteId: string): Promise<Prenotazione[]> {
+  const sql = client();
+  const righe = (await sql`
+    select * from prenotazioni where utente_id = ${utenteId}
+    order by data desc, ora desc
+  `) as Record<string, unknown>[];
+  return righe.map(mappaPrenotazione);
+}

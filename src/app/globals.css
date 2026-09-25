@@ -216,6 +216,7 @@ a{color:inherit}
 .slot:disabled:hover{background:none}
 .slot .scegli{align-self:center;font-size:12.5px;font-weight:600;color:var(--accent);white-space:nowrap}
 .tick.neutro{color:var(--accent-ink);background:var(--accent-soft)}
+.tick.attesa{color:var(--warn);background:var(--warn-soft)}
 
 /* ---------- telefono: barra in alto su due righe ---------- */
 @media (max-width:560px){

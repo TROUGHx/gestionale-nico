@@ -193,3 +193,9 @@ set prezzo = coalesce(
   3000
 )
 where sc.prezzo is null;
+
+-- Ogni singolo allenamento puo' essere segnato come pagato. Chi salda di
+-- volta in volta si gestisce cosi', spuntando la data; chi paga in blocco
+-- usa invece la tabella pagamenti. I due modi convivono: il dovuto conta
+-- solo gli allenamenti non spuntati, meno i pagamenti ricevuti.
+alter table sessione_clienti add column if not exists pagata boolean not null default false;

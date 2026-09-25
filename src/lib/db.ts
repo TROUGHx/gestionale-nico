@@ -589,7 +589,8 @@ export async function leggiConti(): Promise<Record<string, Conto>> {
       select sc.cliente_id, coalesce(sum(sc.prezzo), 0)::int as totale
       from sessioni s
       join sessione_clienti sc on sc.sessione_id = s.id
-      where (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
+      where not sc.pagata
+        and (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
             < ${adesso}::timestamp
       group by sc.cliente_id
     `,
@@ -617,5 +618,44 @@ export async function leggiPagamenti(clienteId: string): Promise<Pagamento[]> {
     importo: Number(r.importo),
     data: soloData(r.data),
     nota: String(r.nota ?? ""),
+  }));
+}
+
+export type VoceStorico = {
+  sessioneId: string;
+  data: string;
+  ora: string;
+  durata: number;
+  prezzo: number;
+  pagata: boolean;
+};
+
+/** Gli allenamenti gia' fatti da una persona, dal piu' recente. */
+export async function leggiStorico(clienteId: string): Promise<VoceStorico[]> {
+  const sql = client();
+  const ora = new Date();
+  const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
+  const adesso =
+    `${ora.getFullYear()}-${p2(ora.getMonth() + 1)}-${p2(ora.getDate())}` +
+    ` ${p2(ora.getHours())}:${p2(ora.getMinutes())}:00`;
+
+  const righe = (await sql`
+    select s.id, s.data, s.ora, s.durata, coalesce(sc.prezzo, 0)::int as prezzo, sc.pagata
+    from sessioni s
+    join sessione_clienti sc on sc.sessione_id = s.id
+    where sc.cliente_id = ${clienteId}
+      and (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
+          < ${adesso}::timestamp
+    order by s.data desc, s.ora desc
+    limit 60
+  `) as Record<string, unknown>[];
+
+  return righe.map((r) => ({
+    sessioneId: String(r.id),
+    data: soloData(r.data),
+    ora: String(r.ora).slice(0, 5),
+    durata: Number(r.durata),
+    prezzo: Number(r.prezzo),
+    pagata: r.pagata === true,
   }));
 }

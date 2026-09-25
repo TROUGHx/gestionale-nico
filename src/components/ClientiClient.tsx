@@ -9,8 +9,10 @@ import {
   eliminaCliente,
   eliminaPagamento,
   registraPagamento,
+  segnaPagata,
+  segnaTuttePagate,
 } from "@/actions";
-import type { Conto, Pagamento, Presenze, Utente } from "@/lib/db";
+import type { Conto, Pagamento, Presenze, Utente, VoceStorico } from "@/lib/db";
 import { type Cliente, inEuro, nomeCompleto } from "@/lib/types";
 
 export default function ClientiClient({
@@ -247,7 +249,10 @@ function Pagamenti({
   onChiudi: () => void;
 }) {
   const c = conto ?? { dovuto: 0, pagato: 0, saldo: 0 };
-  const [lista, setLista] = useState<Pagamento[] | null>(null);
+  const [storico, setStorico] = useState<VoceStorico[] | null>(null);
+  const [pagamenti, setPagamenti] = useState<Pagamento[]>([]);
+  const [inBlocco, setInBlocco] = useState(false);
+
   const [errore, azione, inCorso] = useActionState(
     async (stato: string | null, fd: FormData) => {
       const esito = await registraPagamento(stato, fd);
@@ -262,10 +267,14 @@ function Pagamenti({
 
   useEffect(() => {
     let vivo = true;
-    fetch(`/api/pagamenti?cliente=${encodeURIComponent(cliente.id)}`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => vivo && setLista(d))
-      .catch(() => vivo && setLista([]));
+    fetch(`/api/conto?cliente=${encodeURIComponent(cliente.id)}`)
+      .then((r) => (r.ok ? r.json() : { storico: [], pagamenti: [] }))
+      .then((d) => {
+        if (!vivo) return;
+        setStorico(d.storico ?? []);
+        setPagamenti(d.pagamenti ?? []);
+      })
+      .catch(() => vivo && setStorico([]));
     return () => {
       vivo = false;
     };
@@ -274,16 +283,54 @@ function Pagamenti({
   const oggi = new Date();
   const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
   const dataOggi = `${oggi.getFullYear()}-${p2(oggi.getMonth() + 1)}-${p2(oggi.getDate())}`;
+  const daPagare = (storico ?? []).filter((v) => !v.pagata).length;
+
+  /**
+   * L'elenco in finestra arriva da una fetch sua, quindi il ricalcolo del
+   * server non lo tocca: la spunta va aggiornata anche qui, subito, o resta
+   * indietro rispetto al saldo.
+   */
+  async function alterna(v: VoceStorico) {
+    setStorico((prec) =>
+      (prec ?? []).map((x) =>
+        x.sessioneId === v.sessioneId ? { ...x, pagata: !x.pagata } : x
+      )
+    );
+    const fd = new FormData();
+    fd.set("sessione", v.sessioneId);
+    fd.set("cliente", cliente.id);
+    fd.set("pagata", v.pagata ? "no" : "si");
+    await segnaPagata(fd);
+  }
+
+  async function tutte() {
+    setStorico((prec) => (prec ?? []).map((x) => ({ ...x, pagata: true })));
+    const fd = new FormData();
+    fd.set("cliente", cliente.id);
+    await segnaTuttePagate(fd);
+  }
 
   return (
-    <Modal titolo={`Pagamenti di ${nomeCompleto(cliente)}`} onClose={onChiudi}>
+    <Modal
+      titolo={`Conto di ${nomeCompleto(cliente)}`}
+      onClose={onChiudi}
+      footer={
+        <>
+          <span className="hint">Le spunte si salvano da sole.</span>
+          <div className="sp" />
+          <button className="btn primary" type="button" onClick={onChiudi}>
+            Fine
+          </button>
+        </>
+      }
+    >
       <div className="conto-riepilogo">
         <div>
-          <span className="hint">Allenamenti fatti</span>
+          <span className="hint">Da saldare</span>
           <strong>{inEuro(c.dovuto)}</strong>
         </div>
         <div>
-          <span className="hint">Ha pagato</span>
+          <span className="hint">Versato a parte</span>
           <strong>{inEuro(c.pagato)}</strong>
         </div>
         <div className={c.saldo > 0 ? "deve" : c.saldo < 0 ? "credito" : ""}>
@@ -292,44 +339,119 @@ function Pagamenti({
         </div>
       </div>
 
-      <form
-        id="formPagamento"
-        action={azione}
-        style={{ display: "flex", flexDirection: "column", gap: 13 }}
-      >
-        <input type="hidden" name="cliente" value={cliente.id} />
-        <div className="row">
-          <div className="field">
-            <label htmlFor="pgImporto">Quanto ha pagato</label>
-            <input
-              id="pgImporto"
-              name="importo"
-              type="text"
-              inputMode="decimal"
-              required
-              autoFocus
-              placeholder={c.saldo > 0 ? inEuro(c.saldo).replace(" €", "") : ""}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="pgData">Quando</label>
-            <input id="pgData" name="data" type="date" defaultValue={dataOggi} />
-          </div>
-        </div>
-        <div className="field">
-          <label htmlFor="pgNota">Nota</label>
-          <input id="pgNota" name="nota" type="text" placeholder="es. contanti, bonifico" />
-        </div>
-        {errore ? <div className="err">{errore}</div> : null}
-      </form>
+      {/* ---- storico degli allenamenti, da spuntare ---- */}
+      <div className="sezione" style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+        <span>Allenamenti fatti</span>
+        {daPagare > 1 ? (
+          <button
+            className="btn sm"
+            type="button"
+            style={{ marginLeft: "auto" }}
+            onClick={tutte}
+          >
+            Segna tutti pagati
+          </button>
+        ) : null}
+      </div>
 
-      {lista === null ? (
-        <span className="hint">Carico i pagamenti…</span>
-      ) : lista.length ? (
+      {storico === null ? (
+        <span className="hint">Carico…</span>
+      ) : storico.length === 0 ? (
+        <span className="hint">Nessun allenamento fatto finora.</span>
+      ) : (
         <>
-          <div className="sezione">Pagamenti registrati</div>
+        <span className="hint">Tocca il quadratino quando ti ha pagato quella seduta.</span>
+        <div className="storico">
+          {storico.map((v) => {
+            const [, m, g] = v.data.split("-");
+            return (
+              <div key={v.sessioneId} className={`voce${v.pagata ? " pagata" : ""}`}>
+                <button
+                  type="button"
+                  className="segno"
+                  aria-pressed={v.pagata}
+                  aria-label={v.pagata ? "Segna come da pagare" : "Segna come pagata"}
+                  title={v.pagata ? "Segna come da pagare" : "Segna come pagata"}
+                  onClick={() => alterna(v)}
+                >
+                  {v.pagata ? "✓" : ""}
+                </button>
+                <span className="quando mono">
+                  {g}/{m} · {v.ora}
+                </span>
+                <span className="importo mono">{inEuro(v.prezzo)}</span>
+                <span className="stato">{v.pagata ? "pagata" : "da pagare"}</span>
+              </div>
+            );
+          })}
+        </div>
+        </>
+      )}
+
+      {/* ---- pagamento in blocco, per chi versa in anticipo ---- */}
+      <button
+        className="btn sm"
+        type="button"
+        aria-expanded={inBlocco}
+        onClick={() => setInBlocco((v) => !v)}
+        style={{ alignSelf: "flex-start" }}
+      >
+        {inBlocco ? "Nascondi" : "Registra un versamento"}
+      </button>
+
+      {inBlocco ? (
+        <>
+          <p className="hint" style={{ margin: 0 }}>
+            Per chi paga in anticipo o in blocco. Va a credito e viene consumato dagli
+            allenamenti che restano da pagare.
+          </p>
+          <form
+            id="formPagamento"
+            action={azione}
+            style={{ display: "flex", flexDirection: "column", gap: 13 }}
+          >
+            <input type="hidden" name="cliente" value={cliente.id} />
+            <div className="row">
+              <div className="field">
+                <label htmlFor="pgImporto">Quanto ha versato</label>
+                <input
+                  id="pgImporto"
+                  name="importo"
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  placeholder={c.saldo > 0 ? inEuro(c.saldo).replace(" €", "") : ""}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="pgData">Quando</label>
+                <input id="pgData" name="data" type="date" defaultValue={dataOggi} />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="pgNota">Nota</label>
+              <input
+                id="pgNota"
+                name="nota"
+                type="text"
+                placeholder="es. pacchetto 10, bonifico"
+              />
+            </div>
+            {errore ? <div className="err">{errore}</div> : null}
+            <div>
+              <button className="btn primary" type="submit" disabled={inCorso}>
+                {inCorso ? "Salvo…" : "Registra versamento"}
+              </button>
+            </div>
+          </form>
+        </>
+      ) : null}
+
+      {pagamenti.length ? (
+        <>
+          <div className="sezione">Versamenti registrati</div>
           <div className="sendlist">
-            {lista.map((p) => {
+            {pagamenti.map((p) => {
               const [, m, g] = p.data.split("-");
               return (
                 <div key={p.id} className="sendrow">
@@ -353,24 +475,7 @@ function Pagamenti({
             })}
           </div>
         </>
-      ) : (
-        <span className="hint">Nessun pagamento registrato finora.</span>
-      )}
-
-      <footer style={{ display: "flex", gap: 9, paddingTop: 4, flexWrap: "wrap" }}>
-        <div style={{ flex: 1 }} />
-        <button className="btn" type="button" onClick={onChiudi}>
-          Chiudi
-        </button>
-        <button
-          className="btn primary"
-          type="submit"
-          form="formPagamento"
-          disabled={inCorso}
-        >
-          {inCorso ? "Salvo…" : "Registra pagamento"}
-        </button>
-      </footer>
+      ) : null}
     </Modal>
   );
 }

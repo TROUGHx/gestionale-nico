@@ -1020,3 +1020,27 @@ export async function eliminaPagamento(form: FormData) {
   await sql()`delete from pagamenti where id = ${pid}`;
   revalidatePath("/", "layout");
 }
+
+/** Spunta o toglie la spunta "pagata" su un singolo allenamento. */
+export async function segnaPagata(form: FormData) {
+  const sessione = testo(form.get("sessione"), 40);
+  const cliente = testo(form.get("cliente"), 40);
+  const pagata = String(form.get("pagata")) === "si";
+  if (!sessione || !cliente) return;
+
+  await sql()`
+    update sessione_clienti set pagata = ${pagata}
+    where sessione_id = ${sessione} and cliente_id = ${cliente}
+  `;
+  revalidatePath("/", "layout");
+}
+
+/** Spunta in un colpo tutti gli allenamenti non ancora pagati di una persona. */
+export async function segnaTuttePagate(form: FormData) {
+  const cliente = testo(form.get("cliente"), 40);
+  if (!cliente) return;
+  await sql()`
+    update sessione_clienti set pagata = true where cliente_id = ${cliente} and not pagata
+  `;
+  revalidatePath("/", "layout");
+}

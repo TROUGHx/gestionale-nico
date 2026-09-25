@@ -39,9 +39,19 @@
 }
 
 *,*::before,*::after{box-sizing:border-box}
-html,body{padding:0;margin:0}
-html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-body{background:var(--ground);color:var(--ink);font-family:var(--font-b);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+html,body{padding:0;margin:0;max-width:100%}
+html{
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+  /* Safari su iPhone ingrandisce da solo il testo di certi blocchi: i
+     contenitori a capo bloccato diventano piu' larghi dello schermo e
+     trascinano tutta la pagina di lato. */
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;
+  /* Rete di sicurezza: niente scorrimento laterale, mai. "clip" invece di
+     "hidden" perche' non crea un contenitore di scorrimento e lascia
+     funzionare position:sticky della barra in alto. */
+  overflow-x:clip;
+}
+body{background:var(--ground);color:var(--ink);font-family:var(--font-b);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
 img{max-width:100%}
 h1,h2,h3{font-family:var(--font-d);margin:0;text-wrap:balance;letter-spacing:-.012em}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -56,7 +66,7 @@ a{color:inherit}
 .brand{display:flex;align-items:baseline;gap:9px;min-width:0}
 .brand-mark{font-family:var(--font-d);font-weight:700;font-size:17px;letter-spacing:-.02em;white-space:nowrap}
 .brand-sub{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);white-space:nowrap}
-.nav{display:flex;gap:2px;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:3px;margin-left:auto}
+.nav{display:flex;flex-wrap:wrap;gap:2px;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:3px;margin-left:auto;min-width:0}
 .nav a{appearance:none;background:none;border:0;padding:6px 13px;border-radius:7px;font-weight:600;font-size:13.5px;color:var(--muted);cursor:pointer;white-space:nowrap;text-decoration:none}
 .nav a[aria-current="page"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
 .logout{appearance:none;background:none;border:0;color:var(--faint);font-size:13px;cursor:pointer;padding:6px 4px;text-decoration:underline;text-underline-offset:3px}
@@ -149,7 +159,7 @@ a{color:inherit}
 .clientgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 .clientcard{padding:13px 14px;display:flex;flex-direction:column;gap:7px}
 .clientcard .cn{font-family:var(--font-d);font-weight:600;font-size:16px;letter-spacing:-.01em}
-.clientcard .ct{font-family:var(--font-m);font-size:13px;color:var(--muted)}
+.clientcard .ct{font-family:var(--font-m);font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .clientcard .ct.missing{color:var(--warn)}
 .clientcard .cnote{font-size:13px;color:var(--muted);line-height:1.45}
 .clientcard .cbar{display:flex;gap:6px;align-items:center;margin-top:auto;padding-top:8px;border-top:1px solid var(--line)}
@@ -165,7 +175,7 @@ a{color:inherit}
 .modal>footer{display:flex;gap:9px;align-items:center;padding:13px 16px;border-top:1px solid var(--line);background:var(--surface-2);flex-wrap:wrap}
 .modal>footer .sp{flex:1}
 .picker{border:1px solid var(--line-strong);border-radius:10px;max-height:190px;overflow-y:auto;background:var(--surface-2)}
-.picker label{display:flex;gap:9px;align-items:center;padding:8px 11px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
+.picker label{display:flex;gap:9px;align-items:center;min-width:0;overflow-wrap:anywhere;padding:8px 11px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
 .picker label:last-child{border-bottom:0}
 .picker label:hover{background:var(--surface)}
 .picker input{accent-color:var(--accent);width:16px;height:16px}
@@ -178,10 +188,10 @@ a{color:inherit}
 .sendrow.done{background:var(--wa-soft)}
 .sendrow .si{min-width:0;flex:1 1 150px}
 .sendrow .si .n{font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px}
-.sendrow .si .m{font-family:var(--font-m);font-size:12px;color:var(--muted)}
+.sendrow .si .m{font-family:var(--font-m);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .sendrow .si .m.missing{color:var(--warn)}
 .tick{color:var(--wa);font-weight:700;font-size:13px;white-space:nowrap}
-.preview{font-family:var(--font-m);font-size:12px;line-height:1.55;white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--line-strong);border-radius:10px;padding:11px;max-height:170px;overflow-y:auto;color:var(--ink-2)}
+.preview{overflow-wrap:anywhere;font-family:var(--font-m);font-size:12px;line-height:1.55;white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--line-strong);border-radius:10px;padding:11px;max-height:170px;overflow-y:auto;color:var(--ink-2)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--ground);padding:9px 16px;border-radius:999px;font-size:13.5px;font-weight:600;z-index:200;box-shadow:var(--shadow-lift)}
 
 /* ---------- login ---------- */
@@ -190,3 +200,12 @@ a{color:inherit}
 .logincard .lg{font-family:var(--font-d);font-weight:700;font-size:22px;letter-spacing:-.02em}
 .logincard .ls{color:var(--muted);font-size:14px;margin:0}
 .err{background:var(--warn-soft);border:1px solid var(--warn);color:var(--warn);border-radius:9px;padding:9px 11px;font-size:13.5px}
+
+/* ---------- telefono: barra in alto su due righe ---------- */
+@media (max-width:560px){
+  .topbar-in{gap:9px;row-gap:8px}
+  .brand{flex:1 1 auto}
+  .nav{order:3;flex:1 0 100%;margin-left:0}
+  .nav a{flex:1 1 0;text-align:center;padding-inline:6px;white-space:normal}
+  .weekbar .btn.wa{flex:1 1 100%;justify-content:center}
+}

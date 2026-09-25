@@ -150,6 +150,7 @@ export default function AgendaClient({
           {/* --- griglia (schermo largo) --- */}
           <div className="grid-wrap">
             <div className="card gridcard">
+              <div className="gridscroll">
               <div className="gridhead">
                 <div className="corner" />
                 {DAYS_S.map((d, i) => {
@@ -227,6 +228,7 @@ export default function AgendaClient({
                     </div>
                   );
                 })}
+              </div>
               </div>
             </div>
           </div>
@@ -324,6 +326,7 @@ function EditorSessione({
   const [scelti, setScelti] = useState<string[]>(bozza.clienti ?? []);
   const [cerca, setCerca] = useState("");
   const [salvando, setSalvando] = useState(false);
+  const [confermaElimina, setConfermaElimina] = useState(false);
 
   const filtrati = clienti.filter((c) =>
     nomeCompleto(c).toLowerCase().includes(cerca.trim().toLowerCase())
@@ -382,6 +385,7 @@ function EditorSessione({
 
         <div className="field">
           <label htmlFor="sesCerca">Chi si allena</label>
+
           <input
             id="sesCerca"
             type="search"
@@ -441,17 +445,13 @@ function EditorSessione({
         }}
       >
         {!nuova ? (
-          <form
-            action={async (fd) => {
-              await eliminaSessione(fd);
-              onClose();
-            }}
+          <button
+            className="btn danger"
+            type="button"
+            onClick={() => setConfermaElimina(true)}
           >
-            <input type="hidden" name="id" value={bozza.id} />
-            <button className="btn danger" type="submit">
-              Elimina
-            </button>
-          </form>
+            Elimina
+          </button>
         ) : null}
         <div style={{ flex: 1 }} />
         <button className="btn" type="button" onClick={onClose}>
@@ -461,6 +461,83 @@ function EditorSessione({
           {salvando ? "Salvo…" : nuova ? "Aggiungi" : "Salva"}
         </button>
       </footer>
+
+      {confermaElimina ? (
+        <ConfermaEliminaSessione
+          bozza={bozza}
+          clienti={clienti}
+          lunedi={lunedi}
+          onAnnulla={() => setConfermaElimina(false)}
+          onFatto={onClose}
+        />
+      ) : null}
+    </Modal>
+  );
+}
+
+/* ---------------- conferma di eliminazione ---------------- */
+
+function ConfermaEliminaSessione({
+  bozza,
+  clienti,
+  lunedi,
+  onAnnulla,
+  onFatto,
+}: {
+  bozza: Bozza;
+  clienti: Cliente[];
+  lunedi: Date;
+  onAnnulla: () => void;
+  onFatto: () => void;
+}) {
+  const iscritti = bozza.clienti ?? [];
+  const nomi = iscritti
+    .map((cid) => clienti.find((x) => x.id === cid))
+    .map((c) => (c ? nomeCompleto(c) : "Cliente rimosso"));
+  const quando = `${DAYS[bozza.giorno]} ${ddmm(addGiorni(lunedi, bozza.giorno))} alle ${bozza.ora}`;
+
+  return (
+    <Modal
+      titolo="Eliminare l'allenamento?"
+      onClose={onAnnulla}
+      footer={
+        <>
+          <div className="sp" />
+          <button className="btn" type="button" onClick={onAnnulla}>
+            Annulla
+          </button>
+          <form
+            action={async (fd) => {
+              await eliminaSessione(fd);
+              onFatto();
+            }}
+          >
+            <input type="hidden" name="id" value={bozza.id} />
+            <button className="btn danger" type="submit">
+              Elimina
+            </button>
+          </form>
+        </>
+      }
+    >
+      <p style={{ margin: 0 }}>
+        <strong>{quando}</strong>
+      </p>
+      {nomi.length ? (
+        <p style={{ margin: 0, color: "var(--muted)" }}>
+          L&apos;allenamento sparisce dall&apos;agenda per{" "}
+          {nomi.length === 1 ? "" : `tutte e ${nomi.length} le persone iscritte: `}
+          <strong style={{ color: "var(--ink)" }}>{nomi.join(", ")}</strong>.
+        </p>
+      ) : (
+        <p style={{ margin: 0, color: "var(--muted)" }}>
+          Non c&apos;è nessuno iscritto: elimini una fascia oraria vuota.
+        </p>
+      )}
+      <p style={{ margin: 0, color: "var(--muted)" }}>
+        Per togliere una persona sola senza cancellare l&apos;allenamento, chiudi questa
+        finestra e deselezionala nell&apos;elenco &laquo;Chi si allena&raquo;.
+      </p>
     </Modal>
   );
 }

@@ -115,7 +115,8 @@ a{color:inherit}
 .grid-wrap{display:none}
 @media (min-width:860px){ .grid-wrap{display:block} .list-wrap{display:none} }
 .gridcard{overflow:hidden}
-.gridhead{display:grid;grid-template-columns:58px repeat(7,minmax(0,1fr));border-bottom:1px solid var(--line);background:var(--surface-2)}
+.gridscroll{max-height:min(66vh,760px);overflow-y:auto;overscroll-behavior:contain}
+.gridhead{position:sticky;top:0;z-index:3;display:grid;grid-template-columns:58px repeat(7,minmax(0,1fr));border-bottom:1px solid var(--line);background:var(--surface-2)}
 .gridhead .corner{border-right:1px solid var(--line)}
 .dayhead{padding:9px 8px;text-align:center;border-right:1px solid var(--line)}
 .dayhead:last-child{border-right:0}
@@ -123,7 +124,7 @@ a{color:inherit}
 .dayhead .dd{font-family:var(--font-m);font-size:12px;color:var(--muted)}
 .dayhead.today{background:var(--accent-soft)}
 .dayhead.today .dn,.dayhead.today .dd{color:var(--accent-ink)}
-.gridbody{display:grid;grid-template-columns:58px repeat(7,minmax(0,1fr));max-height:min(66vh,760px);overflow-y:auto;overscroll-behavior:contain;padding-top:9px}
+.gridbody{display:grid;grid-template-columns:58px repeat(7,minmax(0,1fr));padding-top:9px}
 .rail{position:relative;border-right:1px solid var(--line);background:var(--surface-2)}
 .rail span{position:absolute;right:7px;transform:translateY(-50%);font-family:var(--font-m);font-size:11px;color:var(--faint)}
 .daycol{position:relative;border-right:1px solid var(--line);cursor:copy}

@@ -328,6 +328,8 @@ a{color:inherit}
   .weekbar .btn.wa{flex:1 1 100%;justify-content:center}
 }
 
+.titolo-prenota{font-size:17px;margin:2px 0 12px}
+
 /* ---------- impalcatura di caricamento ---------- */
 .scheletro-barra{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .scheletro-riga{padding:14px;margin-bottom:10px;display:flex;flex-direction:column;gap:9px}

@@ -101,6 +101,10 @@ export default function PrenotaClient({
       </div>
 
       <main className="main">
+        <MieiAllenamenti mie={mie} nomePt={nomePt} />
+
+        <h2 className="titolo-prenota">Prenota un allenamento</h2>
+
         <div className="weekbar">
           <div className="stepper">
             <button
@@ -123,14 +127,16 @@ export default function PrenotaClient({
             </button>
           </div>
           <div className="weeklabel">
-            <span className="wk">{indice === 0 ? "Questa settimana" : `Fra ${indice} settiman${indice === 1 ? "a" : "e"}`}</span>
+            <span className="wk">
+              {indice === 0
+                ? "Questa settimana"
+                : `Fra ${indice} settiman${indice === 1 ? "a" : "e"}`}
+            </span>
             <span className="wr">
               {ddmm(lunedi)} – {ddmm(addGiorni(lunedi, 6))}
             </span>
           </div>
         </div>
-
-        <MieiAllenamenti mie={mie} nomePt={nomePt} />
 
         <p className="hint" style={{ marginBottom: 14 }}>
           {autoConferma

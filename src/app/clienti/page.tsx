@@ -48,6 +48,7 @@ export default async function Pagina() {
           presenze={presenze}
           conti={conti}
           prezzoDefault={config.prezzoDefault}
+          creditoObbligatorio={config.creditoObbligatorio}
         />
       </Shell>
     );

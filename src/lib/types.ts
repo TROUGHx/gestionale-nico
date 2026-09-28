@@ -31,6 +31,8 @@ export type Config = {
   oreDisdetta: number;
   /** Tariffa predefinita di un allenamento, in centesimi. */
   prezzoDefault: number;
+  /** Dal link pubblico si prenota solo avendo credito a sufficienza. */
+  creditoObbligatorio: boolean;
 };
 
 export const DURATE = [30, 45, 60, 75, 90, 120];
@@ -48,6 +50,7 @@ export const CONFIG_DEFAULT: Config = {
   autoConferma: false,
   oreDisdetta: 12,
   prezzoDefault: 3000,
+  creditoObbligatorio: false,
 };
 
 export function nomeCompleto(c: Pick<Cliente, "nome" | "cognome">) {

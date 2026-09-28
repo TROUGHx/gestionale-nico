@@ -6,6 +6,7 @@ import { creaPrenotazione, disdiciAllenamento, esciUtente } from "@/actions";
 import { DAYS, addGiorni, ddmm, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
 import type { AllenamentoMio, Disponibilita, Eccezione, Utente } from "@/lib/db";
 import { fasceDellaSettimana } from "@/lib/fasce";
+import { inEuro } from "@/lib/types";
 
 type Scelta = { settimana: string; giorno: number; ora: string; durata: number };
 
@@ -24,6 +25,9 @@ export default function PrenotaClient({
   autoConferma,
   nomi,
   oreDisdetta,
+  credito,
+  tariffa,
+  creditoObbligatorio,
 }: {
   nomePt: string;
   /** Il pezzo di indirizzo del trainer: serve a chi esce per tornare qui. */
@@ -41,6 +45,12 @@ export default function PrenotaClient({
   autoConferma: boolean;
   nomi: Record<string, string[]>;
   oreDisdetta: number;
+  /** Quanto resta da spendere, in centesimi. */
+  credito: number;
+  /** Quanto costa un allenamento a questa persona, in centesimi. */
+  tariffa: number;
+  /** Se acceso, senza credito a sufficienza non si prenota. */
+  creditoObbligatorio: boolean;
 }) {
   const [indice, setIndice] = useState(0);
   const [scelta, setScelta] = useState<Scelta | null>(null);
@@ -53,6 +63,11 @@ export default function PrenotaClient({
   );
   const adesso = Date.now();
   const gigia = useMemo(() => new Set(gia), [gia]);
+
+  // Quanti allenamenti copre il credito che resta. Il conto che arriva dal
+  // server ha gia' scalato quelli fissati e le richieste in attesa.
+  const quantiAllenamenti = tariffa > 0 ? Math.floor(credito / tariffa) : 0;
+  const bastaIlCredito = !creditoObbligatorio || quantiAllenamenti >= 1;
 
   // Le fasce valide in questa settimana: la settimana tipo, meno le chiusure
   // e piu' le aperture straordinarie decise dal trainer.
@@ -144,6 +159,21 @@ export default function PrenotaClient({
           </div>
         </div>
 
+        {creditoObbligatorio ? (
+          <div className={`creditobar${bastaIlCredito ? "" : " vuoto"}`}>
+            <span className="q">{inEuro(credito)}</span>
+            <span className="d">
+              {bastaIlCredito
+                ? `di credito: ti bastano per ${quantiAllenamenti} allenament${
+                    quantiAllenamenti === 1 ? "o" : "i"
+                  } da ${inEuro(tariffa)}.`
+                : credito > 0
+                  ? `di credito: non bastano per un allenamento da ${inEuro(tariffa)}. Scrivi a ${nomePt || "il tuo trainer"} per ricaricarlo.`
+                  : `di credito: per prenotare scrivi a ${nomePt || "il tuo trainer"} e fattelo caricare.`}
+            </span>
+          </div>
+        ) : null}
+
         <p className="hint" style={{ marginBottom: 14 }}>
           {autoConferma
             ? "Scegli una fascia libera: il posto è tuo subito."
@@ -189,13 +219,14 @@ export default function PrenotaClient({
                 const liberi = postiLiberi(g, f.ora, f.posti);
                 const mio = gigia.has(`${settimana}|${g}|${f.ora}`);
                 const pieno = liberi === 0;
+                const senzaCredito = creditoObbligatorio && !bastaIlCredito && !mio;
 
                 return (
                   <button
                     key={f.id}
                     type="button"
                     className="slot"
-                    disabled={pieno || mio}
+                    disabled={pieno || mio || senzaCredito}
                     onClick={() =>
                       setScelta({ settimana, giorno: g, ora: f.ora, durata: f.durata })
                     }
@@ -210,9 +241,11 @@ export default function PrenotaClient({
                           ? "✓ sei già prenotato qui"
                           : pieno
                             ? "al completo"
-                            : f.posti === 1
-                              ? "libero"
-                              : `${liberi} ${liberi === 1 ? "posto" : "posti"} su ${f.posti}`}
+                            : senzaCredito
+                              ? "serve credito"
+                              : f.posti === 1
+                                ? "libero"
+                                : `${liberi} ${liberi === 1 ? "posto" : "posti"} su ${f.posti}`}
                       </span>
                       {(() => {
                         const ci = nomi[`${settimana}|${g}|${f.ora}`] ?? [];
@@ -225,7 +258,9 @@ export default function PrenotaClient({
                         );
                       })()}
                     </span>
-                    {pieno || mio ? null : <span className="scegli">Prenota</span>}
+                    {pieno || mio || senzaCredito ? null : (
+                      <span className="scegli">Prenota</span>
+                    )}
                   </button>
                 );
               })}

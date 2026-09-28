@@ -212,6 +212,8 @@ a{color:inherit}
 .conto-riepilogo strong{font-size:16px;font-variant-numeric:tabular-nums}
 .conto-riepilogo .deve strong{color:var(--warn)}
 .conto-riepilogo .credito strong{color:var(--wa)}
+.clientcard .prenotabili{font-size:12.5px;color:var(--wa);font-weight:600}
+.clientcard .prenotabili.fermo{color:var(--warn)}
 .clientcard .cbar{display:flex;gap:6px;align-items:center;margin-top:auto;padding-top:8px;border-top:1px solid var(--line)}
 .clientcard .cbar .wk{font-family:var(--font-m);font-size:11.5px;color:var(--faint);margin-right:auto}
 .addform{padding:14px;display:flex;flex-direction:column;gap:11px;margin-bottom:16px}
@@ -272,6 +274,11 @@ a{color:inherit}
 .btn .conta.scuro{background:var(--accent-soft);color:var(--accent-ink)}
 
 /* ---------- prenotazioni pubbliche ---------- */
+.creditobar{display:flex;gap:4px 9px;flex-wrap:wrap;align-items:baseline;background:var(--wa-soft);border:1px solid var(--wa);border-radius:10px;padding:11px 13px;margin-bottom:12px}
+.creditobar .q{font-family:var(--font-m);font-variant-numeric:tabular-nums;font-size:19px;font-weight:700;color:var(--wa)}
+.creditobar .d{font-size:13.5px;color:var(--ink-2);flex:1 1 200px;line-height:1.45}
+.creditobar.vuoto{background:var(--warn-soft);border-color:var(--warn)}
+.creditobar.vuoto .q{color:var(--warn)}
 .nav a{position:relative}
 .pallino{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;margin-left:5px;border-radius:999px;background:var(--warn);color:#fff;font-size:10.5px;font-weight:700;font-variant-numeric:tabular-nums;vertical-align:1px}
 .slot:disabled{cursor:default;opacity:.55}

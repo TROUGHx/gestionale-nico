@@ -167,6 +167,23 @@ export default function ImpostazioniClient({
           </span>
         </div>
 
+        <label className="riga-scelta">
+          <input
+            type="checkbox"
+            name="creditoObbligatorio"
+            checked={bozza.creditoObbligatorio}
+            onChange={(e) => campo("creditoObbligatorio", e.target.checked)}
+          />
+          <span>
+            Si prenota solo con credito
+            <span className="hint" style={{ display: "block", marginTop: 3 }}>
+              {bozza.creditoObbligatorio
+                ? "Dal link pubblico passa solo chi ha già versato abbastanza da coprire l'allenamento. Il credito lo carichi tu dalla scheda del cliente, col tasto «Credito»."
+                : "Acceso, dal link pubblico prenota solo chi ha già versato. Tu resti libero di mettere chiunque in agenda a mano."}
+            </span>
+          </span>
+        </label>
+
         <h2 style={{ fontSize: 16, marginTop: 6 }}>Messaggio settimanale</h2>
         <div className="field">
           <label htmlFor="cfgTpl">Testo</label>

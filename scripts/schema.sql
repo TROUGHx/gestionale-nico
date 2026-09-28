@@ -159,3 +159,9 @@ alter table sessione_clienti add column if not exists pagata boolean not null de
 -- Le correzioni ai dati che devono conoscere il trainer stanno in
 -- multi-trainer.sql, eseguito subito dopo questo file: qui il proprietario
 -- non esiste ancora.
+
+-- Si prenota solo con credito: acceso, dal link pubblico passa solo chi ha
+-- gia' versato abbastanza da coprire l'allenamento che sta prendendo. Il
+-- credito e' quello che il conto conosce gia' (versamenti meno allenamenti),
+-- quindi non serve un secondo portafoglio che potrebbe dire il contrario.
+alter table config add column if not exists credito_obbligatorio boolean not null default false;

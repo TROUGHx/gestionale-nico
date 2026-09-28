@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { leggiTrainerDaSlug, sql } from "@/lib/db";
+import { leggiConto, leggiTariffa, leggiTrainerDaSlug, sql } from "@/lib/db";
 import { COOKIE, COOKIE_OPTS, creaToken } from "@/lib/auth";
 import { sessioneCorrente } from "@/lib/sessione";
 import {
@@ -17,7 +17,7 @@ import {
   utenteDalToken,
 } from "@/lib/utenti";
 import { addGiorni, chiaveSettimana, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
-import { type Config, inCentesimi } from "@/lib/types";
+import { type Config, inCentesimi, inEuro } from "@/lib/types";
 
 /** Come in lib/db: una colonna date torna come Date a mezzanotte locale. */
 function soloDataLocale(v: unknown): string {
@@ -363,19 +363,22 @@ export async function salvaConfig(form: FormData) {
     autoConferma: form.get("autoConferma") === "on",
     oreDisdetta: Math.min(168, Math.max(0, Number(form.get("oreDisdetta") ?? 12))),
     prezzoDefault: inCentesimi(String(form.get("prezzoDefault") ?? "")) ?? 3000,
+    creditoObbligatorio: form.get("creditoObbligatorio") === "on",
   };
   if (cfg.oraFine <= cfg.oraInizio) cfg.oraFine = cfg.oraInizio + 1;
 
   await sql()`
     insert into config (trainer_id, nome_pt, prefisso, ora_inizio, ora_fine, template,
-                        auto_conferma, ore_disdetta, prezzo_default)
+                        auto_conferma, ore_disdetta, prezzo_default, credito_obbligatorio)
     values (${trainerId}, ${cfg.nomePt}, ${cfg.prefisso}, ${cfg.oraInizio}, ${cfg.oraFine},
-            ${cfg.template}, ${cfg.autoConferma}, ${cfg.oreDisdetta}, ${cfg.prezzoDefault})
+            ${cfg.template}, ${cfg.autoConferma}, ${cfg.oreDisdetta}, ${cfg.prezzoDefault},
+            ${cfg.creditoObbligatorio})
     on conflict (trainer_id) do update set
       nome_pt = excluded.nome_pt, prefisso = excluded.prefisso,
       ora_inizio = excluded.ora_inizio, ora_fine = excluded.ora_fine,
       template = excluded.template, auto_conferma = excluded.auto_conferma,
-      ore_disdetta = excluded.ore_disdetta, prezzo_default = excluded.prezzo_default
+      ore_disdetta = excluded.ore_disdetta, prezzo_default = excluded.prezzo_default,
+      credito_obbligatorio = excluded.credito_obbligatorio
   `;
   revalidatePath("/", "layout");
 }
@@ -730,9 +733,24 @@ export async function creaPrenotazione(
   // trainer, o entra dritta in agenda. In entrambi i casi resta registrata,
   // cosi' il trainer vede sempre da dove arriva una persona.
   const impostazioni = (await db`
-    select auto_conferma from config where trainer_id = ${trainerId}
-  `) as { auto_conferma: boolean }[];
+    select auto_conferma, credito_obbligatorio from config where trainer_id = ${trainerId}
+  `) as { auto_conferma: boolean; credito_obbligatorio: boolean }[];
   const automatica = impostazioni[0]?.auto_conferma === true;
+
+  // Si prenota solo col credito davanti. Il conto tiene gia' conto degli
+  // allenamenti fissati e delle richieste in attesa, quindi lo stesso credito
+  // non puo' coprire due prenotazioni.
+  if (impostazioni[0]?.credito_obbligatorio === true) {
+    const [conto, tariffa] = await Promise.all([
+      leggiConto(trainerId, clienteId ?? null),
+      leggiTariffa(trainerId, clienteId ?? null),
+    ]);
+    if (conto.credito < tariffa) {
+      return conto.credito > 0
+        ? `Il tuo credito (${inEuro(conto.credito)}) non basta per questo allenamento (${inEuro(tariffa)}). Chiedi al tuo trainer di ricaricarlo.`
+        : "Per prenotare serve del credito: chiedi al tuo trainer di caricartelo.";
+    }
+  }
 
   await db`
     insert into prenotazioni (id, trainer_id, settimana, data, giorno, ora, durata,

@@ -49,7 +49,7 @@ create unique index if not exists utenti_email_trainer_uidx on utenti (trainer_i
 -- Un trainer disattivato non deve poter entrare, ma i suoi dati restano.
 create index if not exists trainer_attivo_idx on trainer (attivo);
 
-/* ---------------- correzioni ai dati, ora che il trainer c'e' ---------------- */
+-- Correzioni ai dati, ora che il trainer c'e'.
 
 -- Sedute doppie nello stesso giorno e alla stessa ora: le persone confluiscono
 -- nella piu' vecchia e le altre righe spariscono. Il trainer entra nel

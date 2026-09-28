@@ -15,6 +15,8 @@ import {
 import type { Conto, Pagamento, Presenze, Utente, VoceStorico } from "@/lib/db";
 import { type Cliente, inEuro, nomeCompleto } from "@/lib/types";
 
+const CONTO_VUOTO: Conto = { dovuto: 0, pagato: 0, saldo: 0, impegnato: 0, credito: 0 };
+
 export default function ClientiClient({
   clienti,
   sedute,
@@ -23,6 +25,7 @@ export default function ClientiClient({
   presenze,
   conti,
   prezzoDefault,
+  creditoObbligatorio,
 }: {
   clienti: Cliente[];
   sedute: Record<string, number>;
@@ -31,6 +34,8 @@ export default function ClientiClient({
   presenze: Record<string, Presenze>;
   conti: Record<string, Conto>;
   prezzoDefault: number;
+  /** Se acceso, dal link pubblico prenota solo chi ha credito. */
+  creditoObbligatorio: boolean;
 }) {
   const [inModifica, setInModifica] = useState<Cliente | null>(null);
   const [daEliminare, setDaEliminare] = useState<Cliente | null>(null);
@@ -128,7 +133,12 @@ export default function ClientiClient({
                 {conto ? <div className="ct mono conaccesso">{conto.email}</div> : null}
                 {c.note ? <div className="cnote">{c.note}</div> : null}
                 <Contatore p={presenze[c.id]} />
-                <Saldo conto={conti[c.id]} onPaga={() => setInPagamento(c)} />
+                <Saldo
+                  conto={conti[c.id]}
+                  tariffa={c.prezzo ?? prezzoDefault}
+                  creditoObbligatorio={creditoObbligatorio}
+                  onPaga={() => setInPagamento(c)}
+                />
                 <div className="cbar">
                   <span className="wk">
                     {n
@@ -253,7 +263,7 @@ function Pagamenti({
   conto?: Conto;
   onChiudi: () => void;
 }) {
-  const c = conto ?? { dovuto: 0, pagato: 0, saldo: 0 };
+  const c = conto ?? CONTO_VUOTO;
   const [storico, setStorico] = useState<VoceStorico[] | null>(null);
   const [pagamenti, setPagamenti] = useState<Pagamento[]>([]);
   const [inBlocco, setInBlocco] = useState(false);
@@ -579,31 +589,55 @@ function Pagamenti({
 
 /* ---------------- saldo del cliente ---------------- */
 
-function Saldo({ conto, onPaga }: { conto?: Conto; onPaga: () => void }) {
-  const c = conto ?? { dovuto: 0, pagato: 0, saldo: 0 };
+function Saldo({
+  conto,
+  tariffa,
+  creditoObbligatorio,
+  onPaga,
+}: {
+  conto?: Conto;
+  tariffa: number;
+  creditoObbligatorio: boolean;
+  onPaga: () => void;
+}) {
+  const c = conto ?? CONTO_VUOTO;
   const stato = c.saldo > 0 ? "deve" : c.saldo < 0 ? "credito" : "pari";
+  // Quando si prenota solo col credito, quello che conta e' quanti
+  // allenamenti copre il residuo: il saldo da solo non lo dice, perche' non
+  // sa niente di quelli gia' fissati.
+  const quanti = tariffa > 0 ? Math.floor(c.credito / tariffa) : 0;
 
   return (
-    <div className={`saldo ${stato}`}>
-      <span>
-        {stato === "deve" ? (
-          <>
-            deve <strong>{inEuro(c.saldo)}</strong>
-          </>
-        ) : stato === "credito" ? (
-          <>
-            ha <strong>{inEuro(-c.saldo)}</strong> di credito
-          </>
-        ) : c.dovuto === 0 ? (
-          "niente da incassare"
-        ) : (
-          "in pari"
-        )}
-      </span>
-      <button className="btn sm" type="button" onClick={onPaga}>
-        Pagamenti
-      </button>
-    </div>
+    <>
+      <div className={`saldo ${stato}`}>
+        <span>
+          {stato === "deve" ? (
+            <>
+              deve <strong>{inEuro(c.saldo)}</strong>
+            </>
+          ) : stato === "credito" ? (
+            <>
+              ha <strong>{inEuro(-c.saldo)}</strong> di credito
+            </>
+          ) : c.dovuto === 0 ? (
+            "niente da incassare"
+          ) : (
+            "in pari"
+          )}
+        </span>
+        <button className="btn sm" type="button" onClick={onPaga}>
+          {creditoObbligatorio ? "Credito" : "Pagamenti"}
+        </button>
+      </div>
+      {creditoObbligatorio ? (
+        <div className={`prenotabili${quanti ? "" : " fermo"}`}>
+          {quanti
+            ? `può prenotare ${quanti} allenament${quanti === 1 ? "o" : "i"}`
+            : "non può prenotare: credito esaurito"}
+          {c.impegnato ? ` · ${inEuro(c.impegnato)} già impegnati` : ""}
+        </div>
+      ) : null}
+    </>
   );
 }
 

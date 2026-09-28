@@ -50,7 +50,10 @@ const schema = (
  * dentro un commento spezzerebbe l'istruzione a meta'.
  */
 function senzaCommenti(sql) {
-  return sql
+  // Prima i blocchi, altrimenti un -- dentro un /* ... */ ne taglierebbe via
+  // la chiusura e il commento resterebbe aperto per tutto il resto del file.
+  const senzaBlocchi = sql.replace(/\/\*[\s\S]*?\*\//g, " ");
+  return senzaBlocchi
     .split("\n")
     .map((riga) => {
       const i = riga.indexOf("--");

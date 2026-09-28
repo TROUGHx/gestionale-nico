@@ -844,11 +844,21 @@ export async function registrati(_stato: string | null, form: FormData): Promise
   `) as { id: string }[];
   if (gia.length) return "Esiste già un account con questa email: accedi invece di registrarti.";
 
+  // Chi si registra e' gia' un cliente: la scheda in rubrica nasce adesso,
+  // non alla prima richiesta accettata. Cosi' il trainer lo vede subito fra i
+  // clienti e puo' caricargli il credito prima ancora che prenoti.
+  const clienteId = await trovaOCreaCliente(trainer.id, {
+    nome,
+    cognome,
+    telefono,
+    note: "Registrato dal link pubblico",
+  });
+
   const uid = id();
   await db`
-    insert into utenti (id, trainer_id, nome, cognome, email, telefono, impronta)
+    insert into utenti (id, trainer_id, nome, cognome, email, telefono, impronta, cliente_id)
     values (${uid}, ${trainer.id}, ${nome}, ${cognome}, ${email}, ${telefono},
-            ${await improntaPassword(password)})
+            ${await improntaPassword(password)}, ${clienteId})
   `;
 
   const store = await cookies();

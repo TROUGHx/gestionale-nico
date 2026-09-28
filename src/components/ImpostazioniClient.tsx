@@ -167,22 +167,42 @@ export default function ImpostazioniClient({
           </span>
         </div>
 
-        <label className="riga-scelta">
+        {/*
+          Lo stesso interruttore di Agenda > Gestisci orari. Li' e' un form a
+          se' che parte al tocco; qui sta dentro alle impostazioni, quindi
+          cambia solo la bozza e il valore viaggia in un campo nascosto:
+          diventa vero quando si preme Salva, come tutto il resto.
+        */}
+        <div className="interruttore">
           <input
-            type="checkbox"
+            type="hidden"
             name="creditoObbligatorio"
-            checked={bozza.creditoObbligatorio}
-            onChange={(e) => campo("creditoObbligatorio", e.target.checked)}
+            value={bozza.creditoObbligatorio ? "on" : "off"}
           />
-          <span>
-            Si prenota solo con credito
-            <span className="hint" style={{ display: "block", marginTop: 3 }}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={bozza.creditoObbligatorio}
+            aria-label="Si prenota solo con credito"
+            className="switch"
+            onClick={() => campo("creditoObbligatorio", !bozza.creditoObbligatorio)}
+          >
+            <span className="pomello" />
+          </button>
+          <div className="testo">
+            <strong>Si prenota solo con credito</strong>
+            <span className={`stato ${bozza.creditoObbligatorio ? "acceso" : ""}`}>
               {bozza.creditoObbligatorio
-                ? "Dal link pubblico passa solo chi ha già versato abbastanza da coprire l'allenamento. Il credito lo carichi tu dalla scheda del cliente, col tasto «Credito»."
-                : "Acceso, dal link pubblico prenota solo chi ha già versato. Tu resti libero di mettere chiunque in agenda a mano."}
+                ? "Acceso: dal link pubblico prenota solo chi ha già versato abbastanza."
+                : "Spento: dal link pubblico si prenota anche senza avere credito."}
             </span>
-          </span>
-        </label>
+            <span className="hint">
+              {bozza.creditoObbligatorio
+                ? "Il credito lo carichi tu dalla scheda del cliente, col tasto «Credito». Tu resti libero di mettere chiunque in agenda a mano."
+                : "Acceso, chi non ha credito vede gli orari ma non può prenderli."}
+            </span>
+          </div>
+        </div>
 
         <h2 style={{ fontSize: 16, marginTop: 6 }}>Messaggio settimanale</h2>
         <div className="field">

@@ -6,6 +6,7 @@ import {
   leggiClienti,
   leggiConfig,
   leggiSessioni,
+  leggiTrainer,
 } from "@/lib/db";
 import { chiaveSettimana, iso, lunediDi } from "@/lib/date";
 import { sessioneCorrente } from "@/lib/sessione";
@@ -19,11 +20,12 @@ export default async function Pagina() {
   try {
     const sessione = await sessioneCorrente();
     const trainerId = sessione.trainerId;
-    const [clienti, sessioni, config, richieste] = await Promise.all([
+    const [clienti, sessioni, config, richieste, trainer] = await Promise.all([
       leggiClienti(trainerId),
       leggiSessioni(trainerId, settimana),
       leggiConfig(trainerId),
       contaRichieste(trainerId),
+      leggiTrainer(trainerId),
     ]);
 
     return (
@@ -33,6 +35,7 @@ export default async function Pagina() {
           clienti={clienti}
           sessioni={sessioni}
           lunediIso={iso(lunedi)}
+          slug={trainer?.slug ?? ""}
           amministratore={sessione.amministratore}
         />
       </Shell>

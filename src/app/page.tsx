@@ -10,7 +10,6 @@ import {
   leggiInvii,
   leggiIscrittiPerFascia,
   leggiSessioni,
-  leggiTrainer,
   leggiUtenti,
 } from "@/lib/db";
 import { addGiorni, chiaveSettimana, iso, lunediDaChiave, lunediDi } from "@/lib/date";
@@ -35,9 +34,8 @@ export default async function Pagina({
   try {
     const sessione = await sessioneCorrente();
     const trainerId = sessione.trainerId;
-    const [trainer, clienti, sessioni, config, invii, richieste, fasce, iscritti, utenti, eccezioni] =
+    const [clienti, sessioni, config, invii, richieste, fasce, iscritti, utenti, eccezioni] =
       await Promise.all([
-      leggiTrainer(trainerId),
       leggiClienti(trainerId),
       leggiSessioni(trainerId, settimana),
       leggiConfig(trainerId),
@@ -53,7 +51,6 @@ export default async function Pagina({
       <Shell nomePt={config.nomePt} richieste={richieste}>
         <AgendaClient
           lunediIso={iso(lunedi)}
-          slug={trainer?.slug ?? ""}
           settimana={settimana}
           clienti={clienti}
           sessioni={sessioni}

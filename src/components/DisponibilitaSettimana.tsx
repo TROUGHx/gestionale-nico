@@ -8,7 +8,6 @@ import {
   chiudiSoloQui,
   eliminaDisponibilita,
   riapriSoloQui,
-  salvaAutoConferma,
   svuotaGiorno,
 } from "@/actions";
 import { DAYS, DAYS_S, addGiorni, chiaveSettimana, ddmm, lunediDaChiave, lunediDi, minuti, orario } from "@/lib/date";
@@ -40,24 +39,18 @@ function oreDelGiorno() {
 
 export default function DisponibilitaSettimana({
   fasce,
-  autoConferma,
   iscritti,
   eccezioni,
-  slug,
   dentroFinestra = false,
 }: {
   fasce: Disponibilita[];
-  autoConferma: boolean;
   iscritti: Record<string, Iscritto[]>;
   eccezioni: Eccezione[];
-  /** Il pezzo di indirizzo del trainer: il link pubblico e' solo suo. */
-  slug: string;
   /** Dentro una finestra il riquadro esterno e il titolo sono gia' li'. */
   dentroFinestra?: boolean;
 }) {
   const [giorni, setGiorni] = useState<number[]>([0]);
   const [esito, setEsito] = useState<string | null>(null);
-  const [copiato, setCopiato] = useState(false);
   const [daChiudere, setDaChiudere] = useState<DaChiudere | null>(null);
 
   // "" = la settimana tipo, quella ricorrente. Altrimenti la chiave di una
@@ -84,8 +77,6 @@ export default function DisponibilitaSettimana({
   const prenotatiNelGiorno = (g: number) =>
     fasce.filter((f) => f.giorno === g).flatMap(prenotatiSu);
 
-  const link =
-    typeof window === "undefined" ? "" : `${window.location.origin}/prenota/${slug}`;
   const ore = oreDelGiorno();
 
   const perGiorno: FasciaMostrata[][] = DAYS.map((_, g) =>
@@ -102,68 +93,9 @@ export default function DisponibilitaSettimana({
     <div className={dentroFinestra ? "" : "card"} style={dentroFinestra ? undefined : { padding: 14, marginTop: 14 }}>
       {dentroFinestra ? null : <h2 style={{ fontSize: 16 }}>Prenotazioni dal link pubblico</h2>}
       <p className="hint" style={{ marginTop: dentroFinestra ? 0 : 5 }}>
-        Chi apre il link si registra, poi vede queste fasce, quanti posti restano e chi si
-        è già prenotato in ciascuna, come nome e iniziale del cognome («Marco R.»).
-        Restano fuori telefoni, email, note e gli allenamenti in fasce diverse da quella
-        che sta guardando.
+        Qui decidi <strong>quando</strong> si può prenotare. Il link da dare alle persone,
+        la conferma automatica e le altre regole stanno in Impostazioni → Prenotazioni.
       </p>
-
-      {/* ---- il link ---- */}
-      <div className="field" style={{ marginTop: 12 }}>
-        <label htmlFor="linkPubblico">Link da dare alle persone</label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <input
-            id="linkPubblico"
-            type="text"
-            readOnly
-            value={link}
-            onFocus={(e) => e.currentTarget.select()}
-            style={{ flex: "1 1 220px" }}
-          />
-          <button
-            className="btn"
-            type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(link);
-                setCopiato(true);
-                setTimeout(() => setCopiato(false), 2200);
-              } catch {
-                setCopiato(false);
-              }
-            }}
-          >
-            {copiato ? "Copiato" : "Copia link"}
-          </button>
-        </div>
-      </div>
-
-      {/* ---- come si comportano le richieste ---- */}
-      <form action={salvaAutoConferma} className="interruttore">
-        <input type="hidden" name="valore" value={autoConferma ? "off" : "on"} />
-        <button
-          type="submit"
-          role="switch"
-          aria-checked={autoConferma}
-          aria-label="Accetta le prenotazioni in automatico"
-          className="switch"
-        >
-          <span className="pomello" />
-        </button>
-        <div className="testo">
-          <strong>Accetta le prenotazioni in automatico</strong>
-          <span className={`stato ${autoConferma ? "acceso" : ""}`}>
-            {autoConferma
-              ? "Acceso: chi prenota entra dritto in agenda, senza passare da te."
-              : "Spento: ogni richiesta arriva in Richieste e la accetti tu."}
-          </span>
-          <span className="hint">
-            {autoConferma
-              ? "Più comodo, ma non puoi filtrare chi entra."
-              : "Finché non rispondi, il posto resta impegnato e non lo vede nessun altro."}
-          </span>
-        </div>
-      </form>
 
       {/* ---- quale settimana si sta modificando ---- */}
       <div className="scelta-settimana">

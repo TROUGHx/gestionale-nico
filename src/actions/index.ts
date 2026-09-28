@@ -898,17 +898,6 @@ export async function esciUtente(form: FormData) {
   redirect(slug ? `/prenota/${slug}` : "/prenota");
 }
 
-/** L'interruttore del link pubblico, senza toccare il resto delle impostazioni. */
-export async function salvaAutoConferma(form: FormData) {
-  const { trainerId } = await sessioneCorrente();
-  const acceso = String(form.get("valore")) === "on";
-  await sql()`
-    insert into config (trainer_id, auto_conferma) values (${trainerId}, ${acceso})
-    on conflict (trainer_id) do update set auto_conferma = excluded.auto_conferma
-  `;
-  revalidatePath("/", "layout");
-}
-
 /* ---------------- eccezioni su una singola settimana ---------------- */
 
 /** Toglie una fascia ricorrente, ma solo nella settimana indicata. */

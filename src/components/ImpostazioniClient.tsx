@@ -18,12 +18,15 @@ export default function ImpostazioniClient({
   clienti,
   sessioni,
   lunediIso,
+  slug,
   amministratore = false,
 }: {
   config: Config;
   clienti: Cliente[];
   sessioni: Sessione[];
   lunediIso: string;
+  /** Il pezzo di indirizzo del trainer: il link pubblico e' solo suo. */
+  slug: string;
   /** Solo chi amministra vede la strada verso gli altri trainer. */
   amministratore?: boolean;
 }) {
@@ -31,6 +34,9 @@ export default function ImpostazioniClient({
   const [bozza, setBozza] = useState<Config>(config);
   const [salvato, setSalvato] = useState(false);
   const [vediAnteprima, setVediAnteprima] = useState(false);
+  const [copiato, setCopiato] = useState(false);
+  const link =
+    typeof window === "undefined" ? "" : `${window.location.origin}/prenota/${slug}`;
   const [prezzoTesto, setPrezzoTesto] = useState(
     inEuro(config.prezzoDefault).replace(" €", "")
   );
@@ -145,35 +151,85 @@ export default function ImpostazioniClient({
           </span>
         </div>
 
+        <h2 style={{ fontSize: 16, marginTop: 6 }}>Prenotazioni</h2>
+        <p className="hint" style={{ marginTop: -4 }}>
+          Le regole di chi si prenota da solo. <strong>Quando</strong> si può prenotare lo
+          decidi in Agenda → Gestisci orari.
+        </p>
+
         <div className="field">
-          <label htmlFor="cfgDisdetta">Disdetta dei clienti</label>
-          <select
-            id="cfgDisdetta"
-            name="oreDisdetta"
-            value={bozza.oreDisdetta}
-            onChange={(e) => campo("oreDisdetta", Number(e.target.value))}
-          >
-            <option value={0}>Non possono disdire da soli</option>
-            {[2, 4, 6, 8, 12, 24, 48, 72].map((o) => (
-              <option key={o} value={o}>
-                Fino a {o} ore prima
-              </option>
-            ))}
-          </select>
+          <label htmlFor="linkPubblico">Link da dare alle persone</label>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <input
+              id="linkPubblico"
+              type="text"
+              readOnly
+              value={link}
+              onFocus={(e) => e.currentTarget.select()}
+              style={{ flex: "1 1 220px" }}
+            />
+            <button
+              className="btn"
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(link);
+                  setCopiato(true);
+                  setTimeout(() => setCopiato(false), 2200);
+                } catch {
+                  setCopiato(false);
+                }
+              }}
+            >
+              {copiato ? "Copiato" : "Copia link"}
+            </button>
+          </div>
           <span className="hint">
-            {bozza.oreDisdetta === 0
-              ? "Chi non può venire deve scriverti: la fascia non si libera da sola."
-              : `Oltre questo limite devono scriverti. Le disdette le vedi in Richieste.`}
+            Chi lo apre si registra, poi vede le fasce libere, quanti posti restano e chi
+            si è già prenotato in ciascuna, come nome e iniziale del cognome («Marco R.»).
+            Restano fuori telefoni, email, note e gli allenamenti in fasce diverse da
+            quella che sta guardando.
           </span>
         </div>
 
         {/*
-          Lo stesso interruttore di Agenda > Gestisci orari. Li' e' un form a
-          se' che parte al tocco; qui sta dentro alle impostazioni, quindi
-          cambia solo la bozza e il valore viaggia in un campo nascosto:
-          diventa vero quando si preme Salva, come tutto il resto.
+          Lo stesso interruttore che stava in Gestisci orari, ma qui dentro al
+          modulo delle impostazioni: cambia solo la bozza e il valore viaggia
+          in un campo nascosto, cosi' vale quando si preme Salva come tutto il
+          resto della pagina.
         */}
-        <div className="interruttore">
+        <div className="interruttore" style={{ marginTop: 0 }}>
+          <input
+            type="hidden"
+            name="autoConferma"
+            value={bozza.autoConferma ? "on" : "off"}
+          />
+          <button
+            type="button"
+            role="switch"
+            aria-checked={bozza.autoConferma}
+            aria-label="Accetta le prenotazioni in automatico"
+            className="switch"
+            onClick={() => campo("autoConferma", !bozza.autoConferma)}
+          >
+            <span className="pomello" />
+          </button>
+          <div className="testo">
+            <strong>Accetta le prenotazioni in automatico</strong>
+            <span className={`stato ${bozza.autoConferma ? "acceso" : ""}`}>
+              {bozza.autoConferma
+                ? "Acceso: chi prenota entra dritto in agenda, senza passare da te."
+                : "Spento: ogni richiesta arriva in Richieste e la accetti tu."}
+            </span>
+            <span className="hint">
+              {bozza.autoConferma
+                ? "Più comodo, ma non puoi filtrare chi entra."
+                : "Finché non rispondi, il posto resta impegnato e non lo vede nessun altro."}
+            </span>
+          </div>
+        </div>
+
+        <div className="interruttore" style={{ marginTop: 0 }}>
           <input
             type="hidden"
             name="creditoObbligatorio"
@@ -202,6 +258,29 @@ export default function ImpostazioniClient({
                 : "Acceso, chi non ha credito vede gli orari ma non può prenderli."}
             </span>
           </div>
+        </div>
+
+
+        <div className="field">
+          <label htmlFor="cfgDisdetta">Disdetta dei clienti</label>
+          <select
+            id="cfgDisdetta"
+            name="oreDisdetta"
+            value={bozza.oreDisdetta}
+            onChange={(e) => campo("oreDisdetta", Number(e.target.value))}
+          >
+            <option value={0}>Non possono disdire da soli</option>
+            {[2, 4, 6, 8, 12, 24, 48, 72].map((o) => (
+              <option key={o} value={o}>
+                Fino a {o} ore prima
+              </option>
+            ))}
+          </select>
+          <span className="hint">
+            {bozza.oreDisdetta === 0
+              ? "Chi non può venire deve scriverti: la fascia non si libera da sola."
+              : `Oltre questo limite devono scriverti. Le disdette le vedi in Richieste.`}
+          </span>
         </div>
 
         <h2 style={{ fontSize: 16, marginTop: 6 }}>Messaggio settimanale</h2>

@@ -56,7 +56,7 @@ export async function leggiClienti(trainerId: string): Promise<Cliente[]> {
 export async function leggiSessioni(trainerId: string, settimana: string): Promise<Sessione[]> {
   const sql = client();
   const righe = (await sql`
-    select s.id, s.settimana, s.data, s.giorno, s.ora, s.durata, s.note,
+    select s.id, s.settimana, s.data, s.giorno, s.ora, s.durata, s.note, s.minimo,
            coalesce(
              array_agg(sc.cliente_id) filter (where sc.cliente_id is not null),
              '{}'
@@ -78,6 +78,7 @@ export async function leggiSessioni(trainerId: string, settimana: string): Promi
     durata: Number(r.durata),
     note: String(r.note ?? ""),
     clienti: (r.clienti as string[]) ?? [],
+    minimo: Number(r.minimo ?? 0),
   }));
 }
 
@@ -85,7 +86,7 @@ export async function leggiConfig(trainerId: string): Promise<Config> {
   const sql = client();
   const righe = (await sql`
     select nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma,
-           ore_disdetta, prezzo_default, credito_obbligatorio
+           ore_disdetta, prezzo_default, credito_obbligatorio, minimo_partecipanti
     from config where trainer_id = ${trainerId}
   `) as Record<string, unknown>[];
 
@@ -101,6 +102,7 @@ export async function leggiConfig(trainerId: string): Promise<Config> {
     oreDisdetta: Number(r.ore_disdetta ?? 12),
     prezzoDefault: Number(r.prezzo_default ?? 3000),
     creditoObbligatorio: r.credito_obbligatorio === true,
+    minimoPartecipanti: Number(r.minimo_partecipanti ?? 0),
   };
 }
 
@@ -457,7 +459,9 @@ export type AllenamentoMio = {
   ora: string;
   durata: number;
   note: string;
-  stato: "confermato" | "in attesa";
+  stato: "confermato" | "in attesa" | "serve gente";
+  /** Solo per "serve gente": quanti manca ancora. */
+  mancano?: number;
 };
 
 /**
@@ -476,14 +480,22 @@ export async function leggiAllenamentiUtente(
 
   if (clienteId) {
     const sedute = (await sql`
-      select s.id, s.data, s.giorno, s.ora, s.durata, s.note
+      select s.id, s.data, s.giorno, s.ora, s.durata, s.note, s.minimo,
+             count(tutti.cliente_id)::int as iscritti
       from sessioni s
       join sessione_clienti sc on sc.sessione_id = s.id
+      left join sessione_clienti tutti on tutti.sessione_id = s.id
       where s.trainer_id = ${trainerId} and sc.cliente_id = ${clienteId}
         and s.data >= current_date
+      group by s.id
       order by s.data, s.ora
     `) as Record<string, unknown>[];
     for (const r of sedute) {
+      // Sotto il minimo la lezione c'e' ma non e' detta: chi si e' prenotato
+      // deve saperlo prima di presentarsi.
+      const minimo = Number(r.minimo ?? 0);
+      const iscritti = Number(r.iscritti ?? 0);
+      const scarso = minimo > 0 && iscritti < minimo;
       out.push({
         id: String(r.id),
         data: soloData(r.data),
@@ -491,7 +503,8 @@ export async function leggiAllenamentiUtente(
         ora: String(r.ora).slice(0, 5),
         durata: Number(r.durata),
         note: String(r.note ?? ""),
-        stato: "confermato",
+        stato: scarso ? "serve gente" : "confermato",
+        ...(scarso ? { mancano: minimo - iscritti } : {}),
       });
     }
   }

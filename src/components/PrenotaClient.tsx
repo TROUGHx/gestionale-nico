@@ -350,7 +350,11 @@ function MieiAllenamenti({
                   {DAYS[p.giorno]} {g}/{m}/{a} alle {p.ora}
                 </span>
                 <span className={`tick ${p.stato === "confermato" ? "" : "attesa"}`}>
-                  {p.stato === "confermato" ? "✓ confermato" : "in attesa"}
+                  {p.stato === "confermato"
+                    ? "✓ confermato"
+                    : p.stato === "serve gente"
+                      ? "da confermare"
+                      : "in attesa"}
                 </span>
               </div>
               <div className="m">
@@ -358,6 +362,11 @@ function MieiAllenamenti({
                 {p.note ? ` · ${p.note}` : ""}
                 {p.stato === "in attesa"
                   ? ` · ${nomePt || "Il trainer"} non ha ancora risposto`
+                  : ""}
+                {p.stato === "serve gente"
+                  ? ` · il posto è tuo, ma manca${(p.mancano ?? 0) === 1 ? "" : "no"} ancora ${p.mancano} ${
+                      (p.mancano ?? 0) === 1 ? "persona" : "persone"
+                    }: se non si arriva decide ${nomePt || "il trainer"}`
                   : ""}
               </div>
             </div>

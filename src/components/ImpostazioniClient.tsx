@@ -262,6 +262,28 @@ export default function ImpostazioniClient({
 
 
         <div className="field">
+          <label htmlFor="cfgMinimo">Persone minime per fare la lezione</label>
+          <select
+            id="cfgMinimo"
+            name="minimoPartecipanti"
+            value={bozza.minimoPartecipanti}
+            onChange={(e) => campo("minimoPartecipanti", Number(e.target.value))}
+          >
+            <option value={0}>Nessun minimo: si fa anche con una persona</option>
+            {[2, 3, 4, 5, 6, 8, 10].map((n) => (
+              <option key={n} value={n}>
+                Almeno {n} persone
+              </option>
+            ))}
+          </select>
+          <span className="hint">
+            {bozza.minimoPartecipanti < 2
+              ? "Ogni lezione presa dal link è confermata da subito."
+              : `Sotto le ${bozza.minimoPartecipanti} persone la lezione resta da confermare: la vedi segnata in agenda e decidi tu se farla o toglierla. Chi si è prenotato lo legge nei suoi allenamenti. Nelle fasce con meno posti di così basta riempirle.`}
+          </span>
+        </div>
+
+        <div className="field">
           <label htmlFor="cfgDisdetta">Disdetta dei clienti</label>
           <select
             id="cfgDisdetta"

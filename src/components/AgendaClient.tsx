@@ -6,7 +6,7 @@ import Modal from "./Modal";
 import InvioModal from "./InvioModal";
 import DisponibilitaSettimana from "./DisponibilitaSettimana";
 import { improntaOrari } from "@/lib/messaggio";
-import { caricaEsempio, eliminaSessione, salvaSessione } from "@/actions";
+import { caricaEsempio, confermaSessione, eliminaSessione, salvaSessione } from "@/actions";
 import type { Disponibilita, Eccezione, Invio, Iscritto, Utente } from "@/lib/db";
 import {
   DAYS,
@@ -29,6 +29,16 @@ import {
 } from "@/lib/types";
 
 const PXMIN = 1.25; // pixel per minuto
+
+/**
+ * Lezione presa dal link che non ha ancora abbastanza iscritti. Il minimo e'
+ * scritto sulla lezione, non letto dalle impostazioni: quelle possono
+ * cambiare, la lezione resta alle condizioni con cui e' nata.
+ */
+function daConfermare(s: { minimo?: number; clienti?: string[] }) {
+  const minimo = s.minimo ?? 0;
+  return minimo > 0 && (s.clienti?.length ?? 0) < minimo;
+}
 
 /** Oltre questo numero di nomi l'elenco si apre solo cercando. */
 const SOGLIA_ELENCO = 8;
@@ -253,7 +263,9 @@ export default function AgendaClient({
                           <button
                             key={sess.id}
                             type="button"
-                            className={`sess${sess.clienti.length ? "" : " libero"}`}
+                            className={`sess${sess.clienti.length ? "" : " libero"}${
+                              daConfermare(sess) ? " daconfermare" : ""
+                            }`}
                             style={{
                               top: (i0 - inizio) * PXMIN,
                               height: Math.max(24, sess.durata * PXMIN - 3),
@@ -269,7 +281,12 @@ export default function AgendaClient({
                               {sess.ora}–{orario(i0 + sess.durata)}
                             </div>
                             <div className="sn">{etichetta(sess)}</div>
-                            {sess.note && sess.durata >= 45 ? (
+                            {daConfermare(sess) ? (
+                              <div className="sx manca">
+                                manca{sess.minimo - sess.clienti.length === 1 ? "" : "no"}{" "}
+                                {sess.minimo - sess.clienti.length} su {sess.minimo}
+                              </div>
+                            ) : sess.note && sess.durata >= 45 ? (
                               <div className="sx">{sess.note}</div>
                             ) : null}
                           </button>
@@ -301,7 +318,7 @@ export default function AgendaClient({
                     <button
                       key={sess.id}
                       type="button"
-                      className="slot"
+                      className={`slot${daConfermare(sess) ? " daconfermare" : ""}`}
                       onClick={() => setBozza(sess)}
                     >
                       <span className="t">{sess.ora}</span>
@@ -310,6 +327,11 @@ export default function AgendaClient({
                         <span className="m">
                           {sess.durata} min{sess.note ? ` · ${sess.note}` : ""}
                         </span>
+                        {daConfermare(sess) ? (
+                          <span className="m manca">
+                            da confermare · {sess.clienti.length} su {sess.minimo}
+                          </span>
+                        ) : null}
                       </span>
                     </button>
                   ))}
@@ -474,6 +496,17 @@ function EditorSessione({
           <input key={id} type="hidden" name="clienti" value={id} />
         ))}
 
+        {daConfermare({ minimo: bozza.minimo, clienti: scelti }) ? (
+          <div className="banner">
+            <div style={{ flex: "1 1 200px" }}>
+              <strong>Da confermare:</strong>{" "}
+              {scelti.length === 1 ? "c'è 1 persona" : `ci sono ${scelti.length} persone`} su{" "}
+              {bozza.minimo}. Decidi tu: falla comunque, oppure eliminala e chi si è
+              prenotato torna libero.
+            </div>
+          </div>
+        ) : null}
+
         <div className="row">
           <div className="field">
             <label htmlFor="sesGiorno">Giorno</label>
@@ -618,6 +651,19 @@ function EditorSessione({
           >
             Elimina
           </button>
+        ) : null}
+        {!nuova && daConfermare({ minimo: bozza.minimo, clienti: scelti }) ? (
+          <form
+            action={async (fd) => {
+              await confermaSessione(fd);
+              onClose();
+            }}
+          >
+            <input type="hidden" name="id" value={bozza.id} />
+            <button className="btn" type="submit">
+              Falla comunque
+            </button>
+          </form>
         ) : null}
         <div style={{ flex: 1 }} />
         <button className="btn" type="button" onClick={onClose}>

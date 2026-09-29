@@ -350,6 +350,21 @@ export async function eliminaSessione(form: FormData) {
   revalidatePath("/", "layout");
 }
 
+/**
+ * La lezione non ha raggiunto il minimo ma il trainer decide di farla
+ * comunque: azzerando il minimo diventa effettiva, e ci resta anche se
+ * qualcuno poi disdice.
+ */
+export async function confermaSessione(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
+  const sid = testo(form.get("id"), 40);
+  if (!sid) return;
+  await sql()`
+    update sessioni set minimo = 0 where id = ${sid} and trainer_id = ${trainerId}
+  `;
+  revalidatePath("/", "layout");
+}
+
 /* ---------------- impostazioni ---------------- */
 
 export async function salvaConfig(form: FormData) {
@@ -364,21 +379,24 @@ export async function salvaConfig(form: FormData) {
     oreDisdetta: Math.min(168, Math.max(0, Number(form.get("oreDisdetta") ?? 12))),
     prezzoDefault: inCentesimi(String(form.get("prezzoDefault") ?? "")) ?? 3000,
     creditoObbligatorio: form.get("creditoObbligatorio") === "on",
+    minimoPartecipanti: Math.min(40, Math.max(0, Number(form.get("minimoPartecipanti") ?? 0))),
   };
   if (cfg.oraFine <= cfg.oraInizio) cfg.oraFine = cfg.oraInizio + 1;
 
   await sql()`
     insert into config (trainer_id, nome_pt, prefisso, ora_inizio, ora_fine, template,
-                        auto_conferma, ore_disdetta, prezzo_default, credito_obbligatorio)
+                        auto_conferma, ore_disdetta, prezzo_default, credito_obbligatorio,
+                        minimo_partecipanti)
     values (${trainerId}, ${cfg.nomePt}, ${cfg.prefisso}, ${cfg.oraInizio}, ${cfg.oraFine},
             ${cfg.template}, ${cfg.autoConferma}, ${cfg.oreDisdetta}, ${cfg.prezzoDefault},
-            ${cfg.creditoObbligatorio})
+            ${cfg.creditoObbligatorio}, ${cfg.minimoPartecipanti})
     on conflict (trainer_id) do update set
       nome_pt = excluded.nome_pt, prefisso = excluded.prefisso,
       ora_inizio = excluded.ora_inizio, ora_fine = excluded.ora_fine,
       template = excluded.template, auto_conferma = excluded.auto_conferma,
       ore_disdetta = excluded.ore_disdetta, prezzo_default = excluded.prezzo_default,
-      credito_obbligatorio = excluded.credito_obbligatorio
+      credito_obbligatorio = excluded.credito_obbligatorio,
+      minimo_partecipanti = excluded.minimo_partecipanti
   `;
   revalidatePath("/", "layout");
 }
@@ -613,11 +631,33 @@ async function confermaInAgenda(p: {
 
   let sessioneId = esistenti[0]?.id ?? "";
   if (!sessioneId) {
+    // Quante persone servono perche' questa lezione sia effettiva. Il minimo
+    // del trainer non puo' superare i posti della fascia, altrimenti una
+    // fascia da un posto non si confermerebbe mai.
+    const conf = (await db`
+      select minimo_partecipanti from config where trainer_id = ${p.trainerId}
+    `) as { minimo_partecipanti: number }[];
+    const voluto = Number(conf[0]?.minimo_partecipanti ?? 0);
+
+    let minimo = 0;
+    if (voluto > 1) {
+      const fasce = (await db`
+        select posti from eccezioni
+        where trainer_id = ${p.trainerId} and settimana = ${p.settimana}
+          and giorno = ${p.giorno} and ora = ${p.ora} and tipo = 'aperta'
+        union all
+        select posti from disponibilita
+        where trainer_id = ${p.trainerId} and giorno = ${p.giorno} and ora = ${p.ora}
+      `) as { posti: number }[];
+      const posti = Number(fasce[0]?.posti ?? voluto);
+      minimo = Math.min(voluto, Math.max(1, posti));
+    }
+
     sessioneId = id();
     await db`
-      insert into sessioni (id, trainer_id, settimana, data, giorno, ora, durata, note)
+      insert into sessioni (id, trainer_id, settimana, data, giorno, ora, durata, note, minimo)
       values (${sessioneId}, ${p.trainerId}, ${p.settimana}, ${data}, ${p.giorno}, ${p.ora},
-              ${p.durata}, '')
+              ${p.durata}, '', ${minimo})
     `;
   }
   await db`

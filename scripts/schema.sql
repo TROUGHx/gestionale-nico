@@ -165,3 +165,14 @@ alter table sessione_clienti add column if not exists pagata boolean not null de
 -- credito e' quello che il conto conosce gia' (versamenti meno allenamenti),
 -- quindi non serve un secondo portafoglio che potrebbe dire il contrario.
 alter table config add column if not exists credito_obbligatorio boolean not null default false;
+
+-- Numero minimo di iscritti perche' una lezione sia effettiva. 0 = nessun
+-- minimo, come prima.
+alter table config add column if not exists minimo_partecipanti int not null default 0;
+
+-- Quante persone servono a QUESTA lezione. Si scrive quando la lezione nasce
+-- da una prenotazione e non cambia piu', come il prezzo: se domani il trainer
+-- alza il minimo, le lezioni gia' prese restano alle condizioni di allora.
+-- 0 = effettiva comunque, ed e' il valore di chi la mette in agenda a mano,
+-- perche' mettendocela sta gia' decidendo lui.
+alter table sessioni add column if not exists minimo int not null default 0;

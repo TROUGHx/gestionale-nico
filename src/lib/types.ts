@@ -17,6 +17,11 @@ export type Sessione = {
   durata: number; // minuti
   note: string;
   clienti: string[]; // id dei clienti iscritti
+  /**
+   * Quante persone servono perche' la lezione sia effettiva. 0 = e' effettiva
+   * comunque, o perche' non c'e' minimo, o perche' il trainer l'ha confermata.
+   */
+  minimo: number;
 };
 
 export type Config = {
@@ -33,6 +38,8 @@ export type Config = {
   prezzoDefault: number;
   /** Dal link pubblico si prenota solo avendo credito a sufficienza. */
   creditoObbligatorio: boolean;
+  /** Iscritti minimi perche' una lezione presa dal link sia effettiva. 0 = nessuno. */
+  minimoPartecipanti: number;
 };
 
 export const DURATE = [30, 45, 60, 75, 90, 120];
@@ -51,6 +58,7 @@ export const CONFIG_DEFAULT: Config = {
   oreDisdetta: 12,
   prezzoDefault: 3000,
   creditoObbligatorio: false,
+  minimoPartecipanti: 0,
 };
 
 export function nomeCompleto(c: Pick<Cliente, "nome" | "cognome">) {

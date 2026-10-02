@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { leggiConto, leggiTariffa, leggiTrainerDaSlug, sql } from "@/lib/db";
+import { leggiLezioniDi, leggiTrainerDaSlug, sql } from "@/lib/db";
 import { COOKIE, COOKIE_OPTS, creaToken } from "@/lib/auth";
 import { sessioneCorrente } from "@/lib/sessione";
 import {
@@ -17,7 +17,7 @@ import {
   utenteDalToken,
 } from "@/lib/utenti";
 import { addGiorni, chiaveSettimana, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
-import { type Config, inCentesimi, inEuro } from "@/lib/types";
+import { type Config } from "@/lib/types";
 
 /** Come in lib/db: una colonna date torna come Date a mezzanotte locale. */
 function soloDataLocale(v: unknown): string {
@@ -30,19 +30,6 @@ function soloDataLocale(v: unknown): string {
 }
 
 /** La tariffa da congelare su un'iscrizione: quella del cliente, o quella predefinita. */
-async function tariffaDi(trainerId: string, clienteId: string): Promise<number> {
-  const db = sql();
-  const righe = (await db`
-    select coalesce(
-             c.prezzo,
-             (select prezzo_default from config where trainer_id = ${trainerId}),
-             3000
-           )::int as p
-    from clienti c where c.id = ${clienteId} and c.trainer_id = ${trainerId}
-  `) as { p: number }[];
-  return righe[0]?.p ?? 3000;
-}
-
 function id() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -126,9 +113,9 @@ export async function creaCliente(_stato: string | null, form: FormData): Promis
 
   const cid = id();
   await db`
-    insert into clienti (id, trainer_id, nome, cognome, telefono, note, prezzo)
+    insert into clienti (id, trainer_id, nome, cognome, telefono, note)
     values (${cid}, ${trainerId}, ${nome}, ${cognome}, ${telefono},
-            ${testo(form.get("note"))}, ${inCentesimi(String(form.get("prezzo") ?? ""))})
+            ${testo(form.get("note"))})
   `;
 
   if (email) {
@@ -187,8 +174,7 @@ export async function aggiornaCliente(
   await db`
     update clienti
     set nome = ${nome}, cognome = ${cognome}, telefono = ${telefono},
-        note = ${testo(form.get("note"))},
-        prezzo = ${inCentesimi(String(form.get("prezzo") ?? ""))}
+        note = ${testo(form.get("note"))}
     where id = ${cid} and trainer_id = ${trainerId}
   `;
 
@@ -322,8 +308,8 @@ export async function salvaSessione(form: FormData) {
   await db`delete from sessione_clienti where sessione_id = ${sid}`;
   for (const cid of assorbiti) {
     await db`
-      insert into sessione_clienti (sessione_id, cliente_id, prezzo)
-      values (${sid}, ${cid}, ${await tariffaDi(trainerId, cid)})
+      insert into sessione_clienti (sessione_id, cliente_id)
+      values (${sid}, ${cid})
       on conflict do nothing
     `;
   }
@@ -377,7 +363,6 @@ export async function salvaConfig(form: FormData) {
     template: String(form.get("template") ?? "").slice(0, 2000),
     autoConferma: form.get("autoConferma") === "on",
     oreDisdetta: Math.min(168, Math.max(0, Number(form.get("oreDisdetta") ?? 12))),
-    prezzoDefault: inCentesimi(String(form.get("prezzoDefault") ?? "")) ?? 3000,
     creditoObbligatorio: form.get("creditoObbligatorio") === "on",
     minimoPartecipanti: Math.min(40, Math.max(0, Number(form.get("minimoPartecipanti") ?? 0))),
   };
@@ -385,16 +370,16 @@ export async function salvaConfig(form: FormData) {
 
   await sql()`
     insert into config (trainer_id, nome_pt, prefisso, ora_inizio, ora_fine, template,
-                        auto_conferma, ore_disdetta, prezzo_default, credito_obbligatorio,
+                        auto_conferma, ore_disdetta, credito_obbligatorio,
                         minimo_partecipanti)
     values (${trainerId}, ${cfg.nomePt}, ${cfg.prefisso}, ${cfg.oraInizio}, ${cfg.oraFine},
-            ${cfg.template}, ${cfg.autoConferma}, ${cfg.oreDisdetta}, ${cfg.prezzoDefault},
+            ${cfg.template}, ${cfg.autoConferma}, ${cfg.oreDisdetta},
             ${cfg.creditoObbligatorio}, ${cfg.minimoPartecipanti})
     on conflict (trainer_id) do update set
       nome_pt = excluded.nome_pt, prefisso = excluded.prefisso,
       ora_inizio = excluded.ora_inizio, ora_fine = excluded.ora_fine,
       template = excluded.template, auto_conferma = excluded.auto_conferma,
-      ore_disdetta = excluded.ore_disdetta, prezzo_default = excluded.prezzo_default,
+      ore_disdetta = excluded.ore_disdetta,
       credito_obbligatorio = excluded.credito_obbligatorio,
       minimo_partecipanti = excluded.minimo_partecipanti
   `;
@@ -440,8 +425,8 @@ export async function caricaEsempio(form: FormData) {
     `;
     for (const cid of s.clienti) {
       await db`
-        insert into sessione_clienti (sessione_id, cliente_id, prezzo)
-        values (${sid}, ${cid}, ${await tariffaDi(trainerId, cid)})
+        insert into sessione_clienti (sessione_id, cliente_id)
+        values (${sid}, ${cid})
       `;
     }
   }
@@ -661,8 +646,8 @@ async function confermaInAgenda(p: {
     `;
   }
   await db`
-    insert into sessione_clienti (sessione_id, cliente_id, prezzo)
-    values (${sessioneId}, ${clienteId}, ${await tariffaDi(p.trainerId, clienteId)})
+    insert into sessione_clienti (sessione_id, cliente_id)
+    values (${sessioneId}, ${clienteId})
     on conflict do nothing
   `;
 
@@ -777,18 +762,13 @@ export async function creaPrenotazione(
   `) as { auto_conferma: boolean; credito_obbligatorio: boolean }[];
   const automatica = impostazioni[0]?.auto_conferma === true;
 
-  // Si prenota solo col credito davanti. Il conto tiene gia' conto degli
-  // allenamenti fissati e delle richieste in attesa, quindi lo stesso credito
-  // non puo' coprire due prenotazioni.
+  // Si prenota solo con una lezione a disposizione. Le lezioni gia' fissate
+  // sono gia' scalate, quindi la stessa lezione non puo' coprire due
+  // prenotazioni.
   if (impostazioni[0]?.credito_obbligatorio === true) {
-    const [conto, tariffa] = await Promise.all([
-      leggiConto(trainerId, clienteId ?? null),
-      leggiTariffa(trainerId, clienteId ?? null),
-    ]);
-    if (conto.credito < tariffa) {
-      return conto.credito > 0
-        ? `Il tuo credito (${inEuro(conto.credito)}) non basta per questo allenamento (${inEuro(tariffa)}). Chiedi al tuo trainer di ricaricarlo.`
-        : "Per prenotare serve del credito: chiedi al tuo trainer di caricartelo.";
+    const lezioni = await leggiLezioniDi(trainerId, clienteId ?? null);
+    if (lezioni.restano < 1) {
+      return "Hai finito le lezioni: chiedi al tuo trainer di caricartene altre.";
     }
   }
 
@@ -1161,72 +1141,47 @@ export async function disdiciAllenamento(
   return "ok";
 }
 
-/* ---------------- pagamenti ---------------- */
+/* ---------------- lezioni ---------------- */
 
-export async function registraPagamento(
+/**
+ * Mette lezioni a disposizione di una persona. La quantita' puo' essere
+ * negativa: serve a correggere senza cancellare, cosi' resta traccia.
+ */
+export async function caricaLezioni(
   _stato: string | null,
   form: FormData
 ): Promise<string> {
   const { trainerId } = await sessioneCorrente();
   const cid = testo(form.get("cliente"), 40);
-  const importo = inCentesimi(String(form.get("importo") ?? ""));
+  const quantita = Math.trunc(Number(form.get("quantita") ?? 0));
+
   if (!cid) return "Cliente non trovato.";
-  if (importo == null || importo <= 0) return "Scrivi quanto ha pagato.";
+  if (!Number.isFinite(quantita) || quantita === 0) return "Scrivi quante lezioni.";
+  if (Math.abs(quantita) > 500) return "Sono troppe: al massimo 500 per volta.";
 
-  const giorno = String(form.get("data") ?? "");
-  const data = /^\d{4}-\d{2}-\d{2}$/.test(giorno) ? giorno : iso(new Date());
-
-  // Si paga solo a un proprio cliente: l'id arriva dal modulo, quindi non
-  // basta fidarsi.
+  // L'id arriva dal modulo, quindi non basta fidarsi: dev'essere un proprio
+  // cliente.
   const suo = (await sql()`
     select id from clienti where id = ${cid} and trainer_id = ${trainerId}
   `) as { id: string }[];
   if (!suo.length) return "Cliente non trovato.";
 
+  const giorno = String(form.get("data") ?? "");
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(giorno) ? giorno : iso(new Date());
+
   await sql()`
-    insert into pagamenti (id, trainer_id, cliente_id, importo, data, nota)
-    values (${id()}, ${trainerId}, ${cid}, ${importo}, ${data}, ${testo(form.get("nota"), 120)})
+    insert into ricariche (id, trainer_id, cliente_id, quantita, data, nota)
+    values (${id()}, ${trainerId}, ${cid}, ${quantita}, ${data}, ${testo(form.get("nota"), 120)})
   `;
   revalidatePath("/", "layout");
   return "ok";
 }
 
-export async function eliminaPagamento(form: FormData) {
+export async function eliminaRicarica(form: FormData) {
   const { trainerId } = await sessioneCorrente();
-  const pid = testo(form.get("id"), 40);
-  if (!pid) return;
-  await sql()`delete from pagamenti where id = ${pid} and trainer_id = ${trainerId}`;
-  revalidatePath("/", "layout");
-}
-
-/** Spunta o toglie la spunta "pagata" su un singolo allenamento. */
-export async function segnaPagata(form: FormData) {
-  const { trainerId } = await sessioneCorrente();
-  const sessione = testo(form.get("sessione"), 40);
-  const cliente = testo(form.get("cliente"), 40);
-  const pagata = String(form.get("pagata")) === "si";
-  if (!sessione || !cliente) return;
-
-  await sql()`
-    update sessione_clienti sc set pagata = ${pagata}
-    from sessioni s
-    where s.id = sc.sessione_id and s.trainer_id = ${trainerId}
-      and sc.sessione_id = ${sessione} and sc.cliente_id = ${cliente}
-  `;
-  revalidatePath("/", "layout");
-}
-
-/** Spunta in un colpo tutti gli allenamenti non ancora pagati di una persona. */
-export async function segnaTuttePagate(form: FormData) {
-  const { trainerId } = await sessioneCorrente();
-  const cliente = testo(form.get("cliente"), 40);
-  if (!cliente) return;
-  await sql()`
-    update sessione_clienti sc set pagata = true
-    from sessioni s
-    where s.id = sc.sessione_id and s.trainer_id = ${trainerId}
-      and sc.cliente_id = ${cliente} and not sc.pagata
-  `;
+  const rid = testo(form.get("id"), 40);
+  if (!rid) return;
+  await sql()`delete from ricariche where id = ${rid} and trainer_id = ${trainerId}`;
   revalidatePath("/", "layout");
 }
 

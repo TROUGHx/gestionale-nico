@@ -200,13 +200,10 @@ a{color:inherit}
 .storico .mese{position:sticky;top:0;z-index:1;padding:5px 10px;font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);background:var(--surface);border-bottom:1px solid var(--line)}
 .storico .voce{display:flex;align-items:center;gap:9px;padding:7px 10px;border-bottom:1px solid var(--line);background:var(--surface-2)}
 .storico .voce:last-child{border-bottom:0}
-.storico .voce.pagata{background:var(--wa-soft)}
 .storico .segno{appearance:none;cursor:pointer;flex:0 0 auto;width:22px;height:22px;border-radius:6px;border:1.5px solid var(--line-strong);background:var(--surface);color:var(--on-accent);display:grid;place-items:center;font-size:12px;font-weight:700;padding:0}
-.storico .voce.pagata .segno{background:var(--wa);border-color:var(--wa);color:#fff}
 .storico .quando{font-size:12.5px;font-weight:600}
 .storico .importo{font-size:12.5px;color:var(--muted);margin-left:auto}
 .storico .stato{font-size:11px;color:var(--faint);min-width:62px;text-align:right}
-.storico .voce.pagata .stato{color:var(--wa)}
 .conto-riepilogo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .conto-riepilogo>div{display:flex;flex-direction:column;gap:2px;padding:9px 10px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2)}
 .conto-riepilogo strong{font-size:16px;font-variant-numeric:tabular-nums}

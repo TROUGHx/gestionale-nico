@@ -5,7 +5,7 @@ import {
   contaRichieste,
   leggiClienti,
   leggiConfig,
-  leggiConti,
+  leggiLezioni,
   leggiPresenze,
   leggiSessioni,
   leggiUtenti,
@@ -21,7 +21,7 @@ export default async function Pagina() {
   try {
     const sessione = await sessioneCorrente();
     const trainerId = sessione.trainerId;
-    const [clienti, sessioni, config, richieste, utenti, presenze, conti] =
+    const [clienti, sessioni, config, richieste, utenti, presenze, lezioni] =
       await Promise.all([
       leggiClienti(trainerId),
       leggiSessioni(trainerId, settimana),
@@ -29,7 +29,7 @@ export default async function Pagina() {
       contaRichieste(trainerId),
       leggiUtenti(trainerId),
       leggiPresenze(trainerId),
-      leggiConti(trainerId),
+      leggiLezioni(trainerId),
       ]);
 
     // Quante sedute ha ciascuno nella settimana in corso.
@@ -46,8 +46,7 @@ export default async function Pagina() {
           settimana={settimana}
           utenti={utenti}
           presenze={presenze}
-          conti={conti}
-          prezzoDefault={config.prezzoDefault}
+          lezioni={lezioni}
           creditoObbligatorio={config.creditoObbligatorio}
         />
       </Shell>

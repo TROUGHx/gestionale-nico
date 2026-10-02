@@ -4,8 +4,7 @@ import { utenteCorrente } from "@/actions";
 import {
   leggiAttesaSettimana,
   leggiConfig,
-  leggiConto,
-  leggiTariffa,
+  leggiLezioniDi,
   leggiDisponibilita,
   leggiEccezioni,
   leggiAllenamentiUtente,
@@ -56,7 +55,7 @@ export default async function Pagina({
       return <AccessoPubblico nomePt={config.nomePt} slug={trainer.slug} />;
     }
 
-    const [fasce, occupazione, attesa, mie, nomi, eccezioni, gia, conto, tariffa] =
+    const [fasce, occupazione, attesa, mie, nomi, eccezioni, gia, lezioni] =
       await Promise.all([
       leggiDisponibilita(trainer.id),
       leggiOccupazione(trainer.id, settimane),
@@ -65,8 +64,7 @@ export default async function Pagina({
       leggiNomiPerFascia(trainer.id, settimane),
       leggiEccezioni(trainer.id, settimane),
       leggiFasceOccupateDa(trainer.id, utente.id, utente.clienteId, settimane),
-      leggiConto(trainer.id, utente.clienteId),
-      leggiTariffa(trainer.id, utente.clienteId),
+      leggiLezioniDi(trainer.id, utente.clienteId),
     ]);
 
     // In attesa: contano come posto occupato, ma nessun dato di chi ha
@@ -93,9 +91,8 @@ export default async function Pagina({
         autoConferma={config.autoConferma}
         nomi={nomi}
         oreDisdetta={config.oreDisdetta}
-        credito={conto.credito}
-        tariffa={tariffa}
-        creditoObbligatorio={config.creditoObbligatorio}
+        lezioniRestanti={lezioni.restano}
+        servonoLezioni={config.creditoObbligatorio}
       />
     );
   } catch (e) {

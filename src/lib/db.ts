@@ -38,7 +38,7 @@ function soloData(v: unknown): string {
 export async function leggiClienti(trainerId: string): Promise<Cliente[]> {
   const sql = client();
   const righe = (await sql`
-    select id, nome, cognome, telefono, note, prezzo
+    select id, nome, cognome, telefono, note
     from clienti
     where trainer_id = ${trainerId}
     order by lower(trim(nome || ' ' || cognome))
@@ -49,7 +49,6 @@ export async function leggiClienti(trainerId: string): Promise<Cliente[]> {
     cognome: String(r.cognome ?? ""),
     telefono: String(r.telefono ?? ""),
     note: String(r.note ?? ""),
-    prezzo: r.prezzo == null ? null : Number(r.prezzo),
   }));
 }
 
@@ -86,7 +85,7 @@ export async function leggiConfig(trainerId: string): Promise<Config> {
   const sql = client();
   const righe = (await sql`
     select nome_pt, prefisso, ora_inizio, ora_fine, template, auto_conferma,
-           ore_disdetta, prezzo_default, credito_obbligatorio, minimo_partecipanti
+           ore_disdetta, credito_obbligatorio, minimo_partecipanti
     from config where trainer_id = ${trainerId}
   `) as Record<string, unknown>[];
 
@@ -100,7 +99,6 @@ export async function leggiConfig(trainerId: string): Promise<Config> {
     template: String(r.template || TEMPLATE_DEFAULT),
     autoConferma: r.auto_conferma === true,
     oreDisdetta: Number(r.ore_disdetta ?? 12),
-    prezzoDefault: Number(r.prezzo_default ?? 3000),
     creditoObbligatorio: r.credito_obbligatorio === true,
     minimoPartecipanti: Number(r.minimo_partecipanti ?? 0),
   };
@@ -590,178 +588,79 @@ export async function leggiPresenze(trainerId: string): Promise<Record<string, P
   return out;
 }
 
-export type Pagamento = {
+export type Lezioni = {
+  /** Lezioni messe a disposizione dal trainer. */
+  caricate: number;
+  /** Lezioni gia' impegnate: ogni allenamento in agenda ne vale una. */
+  usate: number;
+  /** Quante ne restano. Puo' essere negativo se il trainer ne ha concesse in piu'. */
+  restano: number;
+};
+
+/**
+ * Il saldo lezioni di ogni cliente. Una lezione si consuma nel momento in cui
+ * la persona finisce in agenda, non quando l'allenamento e' passato: altrimenti
+ * con un pacchetto da una lezione se ne potrebbero prenotare dieci. Disdire
+ * toglie l'iscrizione, quindi la lezione torna da sola.
+ */
+export async function leggiLezioni(trainerId: string): Promise<Record<string, Lezioni>> {
+  const sql = client();
+  const [caricate, usate] = (await Promise.all([
+    sql`
+      select cliente_id, coalesce(sum(quantita), 0)::int as n from ricariche
+      where trainer_id = ${trainerId} group by cliente_id
+    `,
+    sql`
+      select sc.cliente_id, count(*)::int as n
+      from sessioni s join sessione_clienti sc on sc.sessione_id = s.id
+      where s.trainer_id = ${trainerId} group by sc.cliente_id
+    `,
+  ])) as Record<string, unknown>[][];
+
+  const out: Record<string, Lezioni> = {};
+  const tocca = (id: string) => (out[id] ??= { caricate: 0, usate: 0, restano: 0 });
+  for (const r of caricate) tocca(String(r.cliente_id)).caricate = Number(r.n);
+  for (const r of usate) tocca(String(r.cliente_id)).usate = Number(r.n);
+  for (const l of Object.values(out)) l.restano = l.caricate - l.usate;
+  return out;
+}
+
+/** Il saldo di una persona sola: lo usa la pagina pubblica. */
+export async function leggiLezioniDi(
+  trainerId: string,
+  clienteId: string | null
+): Promise<Lezioni> {
+  const vuoto: Lezioni = { caricate: 0, usate: 0, restano: 0 };
+  if (!clienteId) return vuoto;
+  const tutte = await leggiLezioni(trainerId);
+  return tutte[clienteId] ?? vuoto;
+}
+
+export type Ricarica = {
   id: string;
   clienteId: string;
-  importo: number;
+  quantita: number;
   data: string;
   nota: string;
 };
 
-export type Conto = {
-  /** Somma degli allenamenti gia' fatti, in centesimi. */
-  dovuto: number;
-  /** Somma dei pagamenti ricevuti, in centesimi. */
-  pagato: number;
-  /** Positivo = deve dare, negativo = ha credito. */
-  saldo: number;
-  /**
-   * Allenamenti gia' fissati ma non ancora fatti, piu' le richieste in attesa
-   * di risposta: soldi non ancora dovuti, ma gia' impegnati.
-   */
-  impegnato: number;
-  /**
-   * Quanto resta davvero da spendere: i versamenti meno tutto il resto. Mai
-   * negativo. E' questo il numero che decide se si puo' prenotare, perche'
-   * il saldo da solo lascerebbe prenotare dieci volte lo stesso credito.
-   */
-  credito: number;
-};
-
-/**
- * Il conto di ogni cliente: quanto hanno prodotto gli allenamenti gia' fatti
- * meno quanto ha pagato. Un solo meccanismo copre chi paga ogni volta (saldo
- * sempre a zero), chi paga ogni tanto (saldo a debito) e chi paga in anticipo
- * (saldo a credito, che gli allenamenti consumano).
- */
-export async function leggiConti(trainerId: string): Promise<Record<string, Conto>> {
-  const sql = client();
-  const ora = new Date();
-  const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
-  const adesso =
-    `${ora.getFullYear()}-${p2(ora.getMonth() + 1)}-${p2(ora.getDate())}` +
-    ` ${p2(ora.getHours())}:${p2(ora.getMinutes())}:00`;
-
-  const [dovuti, pagati, futuri, attese] = (await Promise.all([
-    sql`
-      select sc.cliente_id, coalesce(sum(sc.prezzo), 0)::int as totale
-      from sessioni s
-      join sessione_clienti sc on sc.sessione_id = s.id
-      where s.trainer_id = ${trainerId} and not sc.pagata
-        and (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
-            < ${adesso}::timestamp
-      group by sc.cliente_id
-    `,
-    sql`
-      select cliente_id, coalesce(sum(importo), 0)::int as totale from pagamenti
-      where trainer_id = ${trainerId} group by cliente_id
-    `,
-    // Gia' in agenda ma non ancora fatti: non sono dovuti, pero' il credito
-    // che li coprira' e' impegnato e non si puo' spendere due volte.
-    sql`
-      select sc.cliente_id, coalesce(sum(sc.prezzo), 0)::int as totale
-      from sessioni s
-      join sessione_clienti sc on sc.sessione_id = s.id
-      where s.trainer_id = ${trainerId} and not sc.pagata
-        and (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
-            >= ${adesso}::timestamp
-      group by sc.cliente_id
-    `,
-    // Richieste che aspettano una risposta: il posto e' impegnato, e anche i
-    // soldi. Il prezzo e' quello del cliente, o il listino.
-    sql`
-      select u.cliente_id,
-             (count(*) * coalesce(c.prezzo, cf.prezzo_default, 3000))::int as totale
-      from prenotazioni p
-      join utenti u on u.id = p.utente_id
-      join clienti c on c.id = u.cliente_id
-      left join config cf on cf.trainer_id = ${trainerId}
-      where p.trainer_id = ${trainerId} and p.stato = 'attesa'
-      group by u.cliente_id, c.prezzo, cf.prezzo_default
-    `,
-  ])) as Record<string, unknown>[][];
-
-  const out: Record<string, Conto> = {};
-  const tocca = (id: string) =>
-    (out[id] ??= { dovuto: 0, pagato: 0, saldo: 0, impegnato: 0, credito: 0 });
-  for (const r of dovuti) tocca(String(r.cliente_id)).dovuto = Number(r.totale);
-  for (const r of pagati) tocca(String(r.cliente_id)).pagato = Number(r.totale);
-  for (const r of futuri) tocca(String(r.cliente_id)).impegnato = Number(r.totale);
-  for (const r of attese) tocca(String(r.cliente_id)).impegnato += Number(r.totale);
-  for (const c of Object.values(out)) {
-    c.saldo = c.dovuto - c.pagato;
-    c.credito = Math.max(0, c.pagato - c.dovuto - c.impegnato);
-  }
-  return out;
-}
-
-/**
- * Lo stesso conto, per una persona sola: lo usa la pagina pubblica, dove
- * serve solo sapere quanto puo' ancora spendere chi sta prenotando.
- */
-export async function leggiConto(trainerId: string, clienteId: string | null): Promise<Conto> {
-  const vuoto: Conto = { dovuto: 0, pagato: 0, saldo: 0, impegnato: 0, credito: 0 };
-  if (!clienteId) return vuoto;
-  const tutti = await leggiConti(trainerId);
-  return tutti[clienteId] ?? vuoto;
-}
-
-/** La tariffa di una persona: la sua, oppure il listino del trainer. */
-export async function leggiTariffa(trainerId: string, clienteId: string | null): Promise<number> {
+/** Le ricariche di un cliente, dalla piu' recente. */
+export async function leggiRicariche(
+  trainerId: string,
+  clienteId: string
+): Promise<Ricarica[]> {
   const sql = client();
   const righe = (await sql`
-    select coalesce(
-      (select c.prezzo from clienti c where c.id = ${clienteId} and c.trainer_id = ${trainerId}),
-      (select cf.prezzo_default from config cf where cf.trainer_id = ${trainerId}),
-      3000
-    )::int as prezzo
-  `) as { prezzo: number }[];
-  return Number(righe[0]?.prezzo ?? 3000);
-}
-
-/** Gli ultimi pagamenti di un cliente, dal piu' recente. */
-export async function leggiPagamenti(trainerId: string, clienteId: string): Promise<Pagamento[]> {
-  const sql = client();
-  const righe = (await sql`
-    select id, cliente_id, importo, data, nota from pagamenti
+    select id, cliente_id, quantita, data, nota from ricariche
     where trainer_id = ${trainerId} and cliente_id = ${clienteId}
-    order by data desc, creato desc limit 30
+    order by data desc, creato desc limit 50
   `) as Record<string, unknown>[];
   return righe.map((r) => ({
     id: String(r.id),
     clienteId: String(r.cliente_id),
-    importo: Number(r.importo),
+    quantita: Number(r.quantita),
     data: soloData(r.data),
     nota: String(r.nota ?? ""),
-  }));
-}
-
-export type VoceStorico = {
-  sessioneId: string;
-  data: string;
-  ora: string;
-  durata: number;
-  prezzo: number;
-  pagata: boolean;
-};
-
-/** Gli allenamenti gia' fatti da una persona, dal piu' recente. */
-export async function leggiStorico(trainerId: string, clienteId: string): Promise<VoceStorico[]> {
-  const sql = client();
-  const ora = new Date();
-  const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
-  const adesso =
-    `${ora.getFullYear()}-${p2(ora.getMonth() + 1)}-${p2(ora.getDate())}` +
-    ` ${p2(ora.getHours())}:${p2(ora.getMinutes())}:00`;
-
-  const righe = (await sql`
-    select s.id, s.data, s.ora, s.durata, coalesce(sc.prezzo, 0)::int as prezzo, sc.pagata
-    from sessioni s
-    join sessione_clienti sc on sc.sessione_id = s.id
-    where s.trainer_id = ${trainerId} and sc.cliente_id = ${clienteId}
-      and (s.data::timestamp + s.ora::time + (s.durata || ' minutes')::interval)
-          < ${adesso}::timestamp
-    order by s.data desc, s.ora desc
-    limit 400
-  `) as Record<string, unknown>[];
-
-  return righe.map((r) => ({
-    sessioneId: String(r.id),
-    data: soloData(r.data),
-    ora: String(r.ora).slice(0, 5),
-    durata: Number(r.durata),
-    prezzo: Number(r.prezzo),
-    pagata: r.pagata === true,
   }));
 }
 

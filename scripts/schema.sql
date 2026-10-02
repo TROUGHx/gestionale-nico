@@ -176,3 +176,20 @@ alter table config add column if not exists minimo_partecipanti int not null def
 -- 0 = effettiva comunque, ed e' il valore di chi la mette in agenda a mano,
 -- perche' mettendocela sta gia' decidendo lui.
 alter table sessioni add column if not exists minimo int not null default 0;
+
+-- Lezioni invece di soldi. Il trainer carica un pacchetto di lezioni a una
+-- persona, e ogni allenamento in agenda ne consuma una. La quantita' puo'
+-- essere negativa: serve a correggere una ricarica sbagliata senza
+-- cancellarla, cosi' resta traccia di cosa e' successo.
+create table if not exists ricariche (
+  id         text        primary key,
+  trainer_id text        references trainer (id) on delete cascade,
+  cliente_id text        not null references clienti (id) on delete cascade,
+  quantita   int         not null,
+  data       date        not null,
+  nota       text        not null default '',
+  creato     timestamptz not null default now()
+);
+
+create index if not exists ricariche_cliente_idx on ricariche (cliente_id);
+create index if not exists ricariche_trainer_idx on ricariche (trainer_id);

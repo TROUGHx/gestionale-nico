@@ -6,7 +6,6 @@ import { creaPrenotazione, disdiciAllenamento, esciUtente } from "@/actions";
 import { DAYS, addGiorni, ddmm, iso, lunediDaChiave, minuti, orario } from "@/lib/date";
 import type { AllenamentoMio, Disponibilita, Eccezione, Utente } from "@/lib/db";
 import { fasceDellaSettimana } from "@/lib/fasce";
-import { inEuro } from "@/lib/types";
 
 type Scelta = { settimana: string; giorno: number; ora: string; durata: number };
 
@@ -25,9 +24,8 @@ export default function PrenotaClient({
   autoConferma,
   nomi,
   oreDisdetta,
-  credito,
-  tariffa,
-  creditoObbligatorio,
+  lezioniRestanti,
+  servonoLezioni,
 }: {
   nomePt: string;
   /** Il pezzo di indirizzo del trainer: serve a chi esce per tornare qui. */
@@ -45,12 +43,10 @@ export default function PrenotaClient({
   autoConferma: boolean;
   nomi: Record<string, string[]>;
   oreDisdetta: number;
-  /** Quanto resta da spendere, in centesimi. */
-  credito: number;
-  /** Quanto costa un allenamento a questa persona, in centesimi. */
-  tariffa: number;
-  /** Se acceso, senza credito a sufficienza non si prenota. */
-  creditoObbligatorio: boolean;
+  /** Quante lezioni restano da usare. */
+  lezioniRestanti: number;
+  /** Se acceso, a lezioni finite non si prenota. */
+  servonoLezioni: boolean;
 }) {
   const [indice, setIndice] = useState(0);
   const [scelta, setScelta] = useState<Scelta | null>(null);
@@ -64,10 +60,9 @@ export default function PrenotaClient({
   const adesso = Date.now();
   const gigia = useMemo(() => new Set(gia), [gia]);
 
-  // Quanti allenamenti copre il credito che resta. Il conto che arriva dal
-  // server ha gia' scalato quelli fissati e le richieste in attesa.
-  const quantiAllenamenti = tariffa > 0 ? Math.floor(credito / tariffa) : 0;
-  const bastaIlCredito = !creditoObbligatorio || quantiAllenamenti >= 1;
+  // Il saldo che arriva dal server ha gia' scalato gli allenamenti fissati,
+  // quindi la stessa lezione non puo' coprire due prenotazioni.
+  const puoiPrenotare = !servonoLezioni || lezioniRestanti >= 1;
 
   // Le fasce valide in questa settimana: la settimana tipo, meno le chiusure
   // e piu' le aperture straordinarie decise dal trainer.
@@ -159,17 +154,13 @@ export default function PrenotaClient({
           </div>
         </div>
 
-        {creditoObbligatorio ? (
-          <div className={`creditobar${bastaIlCredito ? "" : " vuoto"}`}>
-            <span className="q">{inEuro(credito)}</span>
+        {servonoLezioni ? (
+          <div className={`creditobar${puoiPrenotare ? "" : " vuoto"}`}>
+            <span className="q">{Math.max(0, lezioniRestanti)}</span>
             <span className="d">
-              {bastaIlCredito
-                ? `di credito: ti bastano per ${quantiAllenamenti} allenament${
-                    quantiAllenamenti === 1 ? "o" : "i"
-                  } da ${inEuro(tariffa)}.`
-                : credito > 0
-                  ? `di credito: non bastano per un allenamento da ${inEuro(tariffa)}. Scrivi a ${nomePt || "il tuo trainer"} per ricaricarlo.`
-                  : `di credito: per prenotare scrivi a ${nomePt || "il tuo trainer"} e fattelo caricare.`}
+              {puoiPrenotare
+                ? `lezion${lezioniRestanti === 1 ? "e" : "i"} ancora a disposizione. Ogni allenamento che prenoti ne consuma una.`
+                : `lezioni: le hai finite. Scrivi a ${nomePt || "il tuo trainer"} e fattene caricare altre.`}
             </span>
           </div>
         ) : null}
@@ -219,7 +210,7 @@ export default function PrenotaClient({
                 const liberi = postiLiberi(g, f.ora, f.posti);
                 const mio = gigia.has(`${settimana}|${g}|${f.ora}`);
                 const pieno = liberi === 0;
-                const senzaCredito = creditoObbligatorio && !bastaIlCredito && !mio;
+                const senzaCredito = servonoLezioni && !puoiPrenotare && !mio;
 
                 return (
                   <button
@@ -242,7 +233,7 @@ export default function PrenotaClient({
                           : pieno
                             ? "al completo"
                             : senzaCredito
-                              ? "serve credito"
+                              ? "lezioni finite"
                               : f.posti === 1
                                 ? "libero"
                                 : `${liberi} ${liberi === 1 ? "posto" : "posti"} su ${f.posti}`}

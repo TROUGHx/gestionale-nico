@@ -5,17 +5,15 @@ import Modal from "./Modal";
 import {
   aggiornaCliente,
   caricaEsempio,
+  caricaLezioni,
   creaCliente,
   eliminaCliente,
-  eliminaPagamento,
-  registraPagamento,
-  segnaPagata,
-  segnaTuttePagate,
+  eliminaRicarica,
 } from "@/actions";
-import type { Conto, Pagamento, Presenze, Utente, VoceStorico } from "@/lib/db";
-import { type Cliente, inEuro, nomeCompleto } from "@/lib/types";
+import type { Lezioni, Presenze, Ricarica, Utente } from "@/lib/db";
+import { type Cliente, nomeCompleto } from "@/lib/types";
 
-const CONTO_VUOTO: Conto = { dovuto: 0, pagato: 0, saldo: 0, impegnato: 0, credito: 0 };
+const SENZA_LEZIONI: Lezioni = { caricate: 0, usate: 0, restano: 0 };
 
 export default function ClientiClient({
   clienti,
@@ -23,8 +21,7 @@ export default function ClientiClient({
   settimana,
   utenti,
   presenze,
-  conti,
-  prezzoDefault,
+  lezioni,
   creditoObbligatorio,
 }: {
   clienti: Cliente[];
@@ -32,15 +29,14 @@ export default function ClientiClient({
   settimana: string;
   utenti: Utente[];
   presenze: Record<string, Presenze>;
-  conti: Record<string, Conto>;
-  prezzoDefault: number;
-  /** Se acceso, dal link pubblico prenota solo chi ha credito. */
+  lezioni: Record<string, Lezioni>;
+  /** Se acceso, dal link pubblico prenota solo chi ha ancora lezioni. */
   creditoObbligatorio: boolean;
 }) {
   const [inModifica, setInModifica] = useState<Cliente | null>(null);
   const [daEliminare, setDaEliminare] = useState<Cliente | null>(null);
   const [nuovo, setNuovo] = useState(false);
-  const [inPagamento, setInPagamento] = useState<Cliente | null>(null);
+  const [inRicarica, setInRicarica] = useState<Cliente | null>(null);
   const [cerca, setCerca] = useState("");
 
   // L'account collegato a ciascuna scheda: dice chi entra online e riempie
@@ -134,10 +130,9 @@ export default function ClientiClient({
                 {c.note ? <div className="cnote">{c.note}</div> : null}
                 <Contatore p={presenze[c.id]} />
                 <Saldo
-                  conto={conti[c.id]}
-                  tariffa={c.prezzo ?? prezzoDefault}
-                  creditoObbligatorio={creditoObbligatorio}
-                  onPaga={() => setInPagamento(c)}
+                  l={lezioni[c.id]}
+                  servonoLezioni={creditoObbligatorio}
+                  onCarica={() => setInRicarica(c)}
                 />
                 <div className="cbar">
                   <span className="wk">
@@ -162,13 +157,13 @@ export default function ClientiClient({
         </div>
       )}
 
-      {nuovo ? <NuovoCliente onChiudi={() => setNuovo(false)} prezzoDefault={prezzoDefault} /> : null}
+      {nuovo ? <NuovoCliente onChiudi={() => setNuovo(false)} /> : null}
 
-      {inPagamento ? (
-        <Pagamenti
-          cliente={inPagamento}
-          conto={conti[inPagamento.id]}
-          onChiudi={() => setInPagamento(null)}
+      {inRicarica ? (
+        <FinestraLezioni
+          cliente={inRicarica}
+          l={lezioni[inRicarica.id]}
+          onChiudi={() => setInRicarica(null)}
         />
       ) : null}
 
@@ -176,7 +171,6 @@ export default function ClientiClient({
         <ModificaCliente
           cliente={inModifica}
           conto={contoDi[inModifica.id] ?? null}
-          prezzoDefault={prezzoDefault}
           onChiudi={() => setInModifica(null)}
         />
       ) : null}
@@ -254,298 +248,143 @@ function Contatore({ p }: { p?: Presenze }) {
 
 /* ---------------- pagamenti di un cliente ---------------- */
 
-function Pagamenti({
+/* ---------------- lezioni del cliente ---------------- */
+
+function FinestraLezioni({
   cliente,
-  conto,
+  l,
   onChiudi,
 }: {
   cliente: Cliente;
-  conto?: Conto;
+  l?: Lezioni;
   onChiudi: () => void;
 }) {
-  const c = conto ?? CONTO_VUOTO;
-  const [storico, setStorico] = useState<VoceStorico[] | null>(null);
-  const [pagamenti, setPagamenti] = useState<Pagamento[]>([]);
-  const [inBlocco, setInBlocco] = useState(false);
-  const [soloDaPagare, setSoloDaPagare] = useState(true);
-  const [daTogliere, setDaTogliere] = useState<Pagamento | null>(null);
+  const saldo = l ?? SENZA_LEZIONI;
+  const [ricariche, setRicariche] = useState<Ricarica[] | null>(null);
+  const [daTogliere, setDaTogliere] = useState<Ricarica | null>(null);
 
-  const [errore, azione, inCorso] = useActionState(
-    async (stato: string | null, fd: FormData) => {
-      const esito = await registraPagamento(stato, fd);
-      if (esito === "ok") {
-        onChiudi();
-        return null;
-      }
-      return esito;
-    },
-    null
-  );
-
+  // L'elenco si carica all'apertura: serve di rado e sarebbe peso morto
+  // su ogni visita alla pagina.
   useEffect(() => {
     let vivo = true;
-    fetch(`/api/conto?cliente=${encodeURIComponent(cliente.id)}`)
-      .then((r) => (r.ok ? r.json() : { storico: [], pagamenti: [] }))
+    fetch(`/api/lezioni?cliente=${encodeURIComponent(cliente.id)}`)
+      .then((r) => r.json())
       .then((d) => {
-        if (!vivo) return;
-        setStorico(d.storico ?? []);
-        setPagamenti(d.pagamenti ?? []);
+        if (vivo) setRicariche(d.ricariche ?? []);
       })
-      .catch(() => vivo && setStorico([]));
+      .catch(() => {
+        if (vivo) setRicariche([]);
+      });
     return () => {
       vivo = false;
     };
   }, [cliente.id]);
 
+  const [errore, carica, inCorso] = useActionState(
+    async (stato: string | null, form: FormData) => {
+      const esito = await caricaLezioni(stato, form);
+      if (esito !== "ok") return esito;
+      // La lista arriva dal client, quindi non si aggiorna da sola quando
+      // l'azione finisce: la si ricarica a mano.
+      const r = await fetch(`/api/lezioni?cliente=${encodeURIComponent(cliente.id)}`);
+      const d = await r.json();
+      setRicariche(d.ricariche ?? []);
+      return null;
+    },
+    null
+  );
+
   const oggi = new Date();
   const p2 = (n: number) => (n < 10 ? `0${n}` : String(n));
-  const dataOggi = `${oggi.getFullYear()}-${p2(oggi.getMonth() + 1)}-${p2(oggi.getDate())}`;
-  const daPagare = (storico ?? []).filter((v) => !v.pagata).length;
+  const oggiIso = `${oggi.getFullYear()}-${p2(oggi.getMonth() + 1)}-${p2(oggi.getDate())}`;
 
-  // Di regola interessano solo quelli da saldare: lo storico completo di chi
-  // si allena da un anno sono centinaia di righe, e servono di rado.
-  const mostrati = (storico ?? []).filter((v) => !soloDaPagare || !v.pagata);
-
-  /**
-   * L'elenco in finestra arriva da una fetch sua, quindi il ricalcolo del
-   * server non lo tocca: la spunta va aggiornata anche qui, subito, o resta
-   * indietro rispetto al saldo.
-   */
-  async function alterna(v: VoceStorico) {
-    setStorico((prec) =>
-      (prec ?? []).map((x) =>
-        x.sessioneId === v.sessioneId ? { ...x, pagata: !x.pagata } : x
-      )
-    );
-    const fd = new FormData();
-    fd.set("sessione", v.sessioneId);
-    fd.set("cliente", cliente.id);
-    fd.set("pagata", v.pagata ? "no" : "si");
-    await segnaPagata(fd);
-  }
-
-  /**
-   * Come per le spunte, l'elenco in finestra e' roba sua: va tolto anche da
-   * qui, o il versamento resta a video anche dopo essere sparito dal conto.
-   */
-  async function togli() {
-    const p = daTogliere;
-    if (!p) return;
-    setDaTogliere(null);
-    setPagamenti((prec) => prec.filter((x) => x.id !== p.id));
-    const fd = new FormData();
-    fd.set("id", p.id);
-    await eliminaPagamento(fd);
-  }
-
-  async function tutte() {
-    setStorico((prec) => (prec ?? []).map((x) => ({ ...x, pagata: true })));
-    const fd = new FormData();
-    fd.set("cliente", cliente.id);
-    await segnaTuttePagate(fd);
-  }
+  const stato =
+    saldo.restano > 0 ? "credito" : saldo.restano < 0 ? "deve" : "pari";
 
   return (
-    <Modal
-      titolo={`Conto di ${nomeCompleto(cliente)}`}
-      onClose={onChiudi}
-      footer={
-        <>
-          <span className="hint">Le spunte si salvano da sole.</span>
-          <div className="sp" />
-          <button className="btn primary" type="button" onClick={onChiudi}>
-            Fine
-          </button>
-        </>
-      }
-    >
-      <div className="conto-riepilogo">
-        <div>
-          <span className="hint">Da saldare</span>
-          <strong>{inEuro(c.dovuto)}</strong>
-        </div>
-        <div>
-          <span className="hint">Versato a parte</span>
-          <strong>{inEuro(c.pagato)}</strong>
-        </div>
-        <div className={c.saldo > 0 ? "deve" : c.saldo < 0 ? "credito" : ""}>
-          <span className="hint">{c.saldo < 0 ? "Credito" : "Saldo"}</span>
-          <strong>{inEuro(Math.abs(c.saldo))}</strong>
-        </div>
-      </div>
-
-      {/* ---- storico degli allenamenti, da spuntare ---- */}
-      <div className="testa-storico">
-        <span className="sezione" style={{ margin: 0 }}>
-          Allenamenti fatti{storico ? ` (${storico.length})` : ""}
-        </span>
-        {daPagare ? <span className="quanti-dapagare">{daPagare} da pagare</span> : null}
-        {daPagare > 1 ? (
-          <button
-            className="btn sm"
-            type="button"
-            style={{ marginLeft: "auto" }}
-            onClick={tutte}
-          >
-            Segna tutti pagati
-          </button>
-        ) : null}
-      </div>
-
-      {storico === null ? (
-        <span className="hint">Carico…</span>
-      ) : storico.length === 0 ? (
-        <span className="hint">Nessun allenamento fatto finora.</span>
-      ) : (
-        <>
-          <div className="chips">
-            <button
-              type="button"
-              className="chip"
-              aria-pressed={soloDaPagare}
-              onClick={() => setSoloDaPagare(true)}
-            >
-              Da pagare ({daPagare})
-            </button>
-            <button
-              type="button"
-              className="chip"
-              aria-pressed={!soloDaPagare}
-              onClick={() => setSoloDaPagare(false)}
-            >
-              Tutti ({storico.length})
-            </button>
+    <>
+      <Modal titolo={`Lezioni di ${nomeCompleto(cliente)}`} onClose={onChiudi}>
+        <div className={`conto-riepilogo ${stato}`}>
+          <div>
+            <span className="hint">Caricate</span>
+            <strong>{saldo.caricate}</strong>
           </div>
+          <div>
+            <span className="hint">Usate</span>
+            <strong>{saldo.usate}</strong>
+          </div>
+          <div className={stato}>
+            <span className="hint">{saldo.restano < 0 ? "In debito" : "Restano"}</span>
+            <strong>{Math.abs(saldo.restano)}</strong>
+          </div>
+        </div>
 
-          {mostrati.length === 0 ? (
-            <span className="hint">
-              Tutto pagato. Passa a «Tutti» per rivedere lo storico.
-            </span>
-          ) : (
-            <>
-              <span className="hint">
-                Tocca il quadratino quando ti ha pagato quella seduta.
-              </span>
-              <div className="storico">
-                {mostrati.map((v, i) => {
-                  const [, m, g] = v.data.split("-");
-                  const mese = MESI_CORTI[Number(m) - 1];
-                  const anno = v.data.slice(0, 4);
-                  const nuovoMese = i === 0 || v.data.slice(0, 7) !== mostrati[i - 1].data.slice(0, 7);
-                  return (
-                    <div key={v.sessioneId}>
-                      {nuovoMese ? (
-                        <div className="mese">
-                          {mese} {anno}
-                        </div>
-                      ) : null}
-                      <div className={`voce${v.pagata ? " pagata" : ""}`}>
-                        <button
-                          type="button"
-                          className="segno"
-                          aria-pressed={v.pagata}
-                          aria-label={v.pagata ? "Segna come da pagare" : "Segna come pagata"}
-                          title={v.pagata ? "Segna come da pagare" : "Segna come pagata"}
-                          onClick={() => alterna(v)}
-                        >
-                          {v.pagata ? "✓" : ""}
-                        </button>
-                        <span className="quando mono">
-                          {g}/{m} · {v.ora}
-                        </span>
-                        <span className="importo mono">{inEuro(v.prezzo)}</span>
-                        <span className="stato">{v.pagata ? "pagata" : "da pagare"}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </>
-      )}
+        <p className="hint" style={{ margin: 0 }}>
+          Una lezione si consuma appena la persona finisce in agenda, anche se
+          l&apos;allenamento deve ancora arrivare. Se disdice, la lezione le torna.
+        </p>
 
-      {/* ---- pagamento in blocco, per chi versa in anticipo ---- */}
-      <button
-        className="btn sm"
-        type="button"
-        aria-expanded={inBlocco}
-        onClick={() => setInBlocco((v) => !v)}
-        style={{ alignSelf: "flex-start" }}
-      >
-        {inBlocco ? "Nascondi" : "Registra un versamento"}
-      </button>
+        <form action={carica} className="row" style={{ alignItems: "flex-end" }}>
+          <input type="hidden" name="cliente" value={cliente.id} />
+          <div className="field">
+            <label htmlFor="ricQ">Quante lezioni</label>
+            <input
+              id="ricQ"
+              name="quantita"
+              type="number"
+              inputMode="numeric"
+              step={1}
+              defaultValue={10}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="ricData">Quando</label>
+            <input id="ricData" name="data" type="date" defaultValue={oggiIso} />
+          </div>
+          <div className="field">
+            <label htmlFor="ricNota">Nota</label>
+            <input id="ricNota" name="nota" type="text" placeholder="es. pacchetto 10" />
+          </div>
+          <button className="btn primary" type="submit" disabled={inCorso}>
+            {inCorso ? "Carico…" : "Carica"}
+          </button>
+        </form>
+        <span className="hint" style={{ marginTop: -6 }}>
+          Per correggere un errore carica un numero negativo: resta scritto cos&apos;è
+          successo invece di sparire.
+        </span>
 
-      {inBlocco ? (
-        <>
+        {errore ? <div className="err">{errore}</div> : null}
+
+        <div className="sezione">Ricariche</div>
+        {ricariche === null ? (
+          <p className="hint" style={{ margin: 0 }}>Carico…</p>
+        ) : ricariche.length === 0 ? (
           <p className="hint" style={{ margin: 0 }}>
-            Per chi paga in anticipo o in blocco. Va a credito e viene consumato dagli
-            allenamenti che restano da pagare.
+            Nessuna ricarica. {nomeCompleto(cliente)} non ha ancora lezioni a
+            disposizione.
           </p>
-          <form
-            id="formPagamento"
-            action={azione}
-            style={{ display: "flex", flexDirection: "column", gap: 13 }}
-          >
-            <input type="hidden" name="cliente" value={cliente.id} />
-            <div className="row">
-              <div className="field">
-                <label htmlFor="pgImporto">Quanto ha versato</label>
-                <input
-                  id="pgImporto"
-                  name="importo"
-                  type="text"
-                  inputMode="decimal"
-                  required
-                  placeholder={c.saldo > 0 ? inEuro(c.saldo).replace(" €", "") : ""}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="pgData">Quando</label>
-                <input id="pgData" name="data" type="date" defaultValue={dataOggi} />
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="pgNota">Nota</label>
-              <input
-                id="pgNota"
-                name="nota"
-                type="text"
-                placeholder="es. pacchetto 10, bonifico"
-              />
-            </div>
-            {errore ? <div className="err">{errore}</div> : null}
-            <div>
-              <button className="btn primary" type="submit" disabled={inCorso}>
-                {inCorso ? "Salvo…" : "Registra versamento"}
-              </button>
-            </div>
-          </form>
-        </>
-      ) : null}
-
-      {pagamenti.length ? (
-        <>
-          <div className="sezione">Versamenti registrati</div>
-          <div className="sendlist">
-            {pagamenti.map((p) => {
-              const [, m, g] = p.data.split("-");
+        ) : (
+          <div className="storico">
+            {ricariche.map((r) => {
+              const [a, m, g] = r.data.split("-");
               return (
-                <div key={p.id} className="sendrow">
-                  <div className="si">
-                    <div className="n">
-                      <span>{inEuro(p.importo)}</span>
-                    </div>
-                    <div className="m">
-                      {g}/{m}
-                      {p.nota ? ` · ${p.nota}` : ""}
-                    </div>
-                  </div>
+                <div key={r.id} className="voce">
+                  <span className="quando mono">
+                    {g}/{m}/{a}
+                  </span>
+                  <span className="importo mono">
+                    {r.quantita > 0 ? `+${r.quantita}` : r.quantita}
+                  </span>
+                  <span className="cnote" style={{ flex: 1, minWidth: 0 }}>
+                    {r.nota}
+                  </span>
                   <button
                     className="btn sm ghost"
                     type="button"
-                    title="Togli questo versamento"
-                    onClick={() => setDaTogliere(p)}
+                    aria-label="Togli questa ricarica"
+                    onClick={() => setDaTogliere(r)}
                   >
                     ✕
                   </button>
@@ -553,12 +392,12 @@ function Pagamenti({
               );
             })}
           </div>
-        </>
-      ) : null}
+        )}
+      </Modal>
 
       {daTogliere ? (
         <Modal
-          titolo="Togliere questo versamento?"
+          titolo="Togliere la ricarica?"
           onClose={() => setDaTogliere(null)}
           footer={
             <>
@@ -566,82 +405,78 @@ function Pagamenti({
               <button className="btn" type="button" onClick={() => setDaTogliere(null)}>
                 Annulla
               </button>
-              <button className="btn danger" type="button" onClick={togli}>
-                Togli
-              </button>
+              <form
+                action={async (fd) => {
+                  await eliminaRicarica(fd);
+                  setRicariche((p) => (p ?? []).filter((x) => x.id !== daTogliere.id));
+                  setDaTogliere(null);
+                }}
+              >
+                <input type="hidden" name="id" value={daTogliere.id} />
+                <button className="btn danger" type="submit">
+                  Togli
+                </button>
+              </form>
             </>
           }
         >
           <p style={{ margin: 0 }}>
-            <strong>{inEuro(daTogliere.importo)}</strong> del{" "}
-            {daTogliere.data.split("-").reverse().slice(0, 2).join("/")}
-            {daTogliere.nota ? ` · ${daTogliere.nota}` : ""}
+            Stai togliendo <strong>{daTogliere.quantita} lezioni</strong> caricate il{" "}
+            {daTogliere.data.split("-").reverse().join("/")}.
           </p>
           <p style={{ margin: 0, color: "var(--muted)" }}>
-            Il saldo di {nomeCompleto(cliente)} risalirà di{" "}
-            {inEuro(daTogliere.importo)}. L&apos;operazione non si annulla.
+            Il saldo di {nomeCompleto(cliente)} cambia di {-daTogliere.quantita}.
+            L&apos;operazione non si annulla.
           </p>
         </Modal>
-      ) : null}
-    </Modal>
-  );
-}
-
-/* ---------------- saldo del cliente ---------------- */
-
-function Saldo({
-  conto,
-  tariffa,
-  creditoObbligatorio,
-  onPaga,
-}: {
-  conto?: Conto;
-  tariffa: number;
-  creditoObbligatorio: boolean;
-  onPaga: () => void;
-}) {
-  const c = conto ?? CONTO_VUOTO;
-  const stato = c.saldo > 0 ? "deve" : c.saldo < 0 ? "credito" : "pari";
-  // Quando si prenota solo col credito, quello che conta e' quanti
-  // allenamenti copre il residuo: il saldo da solo non lo dice, perche' non
-  // sa niente di quelli gia' fissati.
-  const quanti = tariffa > 0 ? Math.floor(c.credito / tariffa) : 0;
-
-  return (
-    <>
-      <div className={`saldo ${stato}`}>
-        <span>
-          {stato === "deve" ? (
-            <>
-              deve <strong>{inEuro(c.saldo)}</strong>
-            </>
-          ) : stato === "credito" ? (
-            <>
-              ha <strong>{inEuro(-c.saldo)}</strong> di credito
-            </>
-          ) : c.dovuto === 0 ? (
-            "niente da incassare"
-          ) : (
-            "in pari"
-          )}
-        </span>
-        <button className="btn sm" type="button" onClick={onPaga}>
-          {creditoObbligatorio ? "Credito" : "Pagamenti"}
-        </button>
-      </div>
-      {creditoObbligatorio ? (
-        <div className={`prenotabili${quanti ? "" : " fermo"}`}>
-          {quanti
-            ? `può prenotare ${quanti} allenament${quanti === 1 ? "o" : "i"}`
-            : "non può prenotare: credito esaurito"}
-          {c.impegnato ? ` · ${inEuro(c.impegnato)} già impegnati` : ""}
-        </div>
       ) : null}
     </>
   );
 }
 
-/* ---------------- campi dell'accesso online ---------------- */
+/* ---------------- saldo lezioni sulla scheda ---------------- */
+
+function Saldo({
+  l,
+  servonoLezioni,
+  onCarica,
+}: {
+  l?: Lezioni;
+  servonoLezioni: boolean;
+  onCarica: () => void;
+}) {
+  const s = l ?? SENZA_LEZIONI;
+  const stato = s.restano > 0 ? "credito" : s.restano < 0 ? "deve" : "pari";
+
+  return (
+    <>
+      <div className={`saldo ${stato}`}>
+        <span>
+          {s.restano > 0 ? (
+            <>
+              <strong>{s.restano}</strong> lezion{s.restano === 1 ? "e" : "i"} da fare
+            </>
+          ) : s.restano < 0 ? (
+            <>
+              <strong>{-s.restano}</strong> lezion{s.restano === -1 ? "e" : "i"} in più del
+              caricato
+            </>
+          ) : s.caricate === 0 ? (
+            "nessuna lezione caricata"
+          ) : (
+            "lezioni finite"
+          )}
+        </span>
+        <button className="btn sm" type="button" onClick={onCarica}>
+          Lezioni
+        </button>
+      </div>
+      {servonoLezioni && s.restano < 1 ? (
+        <div className="prenotabili fermo">non può prenotare: caricagli le lezioni</div>
+      ) : null}
+    </>
+  );
+}
 
 function CampiAccesso({
   emailIniziale,
@@ -697,12 +532,10 @@ function CampiAccesso({
 function ModificaCliente({
   cliente,
   conto,
-  prezzoDefault,
   onChiudi,
 }: {
   cliente: Cliente;
   conto: Utente | null;
-  prezzoDefault: number;
   onChiudi: () => void;
 }) {
   const [accesso, setAccesso] = useState(false);
@@ -747,18 +580,6 @@ function ModificaCliente({
           <div className="field">
             <label htmlFor="cNote">Nota</label>
             <input id="cNote" name="note" type="text" defaultValue={cliente.note} />
-          </div>
-          <div className="field">
-            <label htmlFor="cPrezzo">Tariffa</label>
-            <input
-              id="cPrezzo"
-              name="prezzo"
-              type="text"
-              inputMode="decimal"
-              defaultValue={cliente.prezzo == null ? "" : inEuro(cliente.prezzo).replace(" €", "")}
-              placeholder={inEuro(prezzoDefault).replace(" €", "")}
-            />
-            <span className="hint">Vuoto = tariffa predefinita.</span>
           </div>
         </div>
 
@@ -813,13 +634,7 @@ function ModificaCliente({
 
 /* ---------------- nuovo cliente, con accesso facoltativo ---------------- */
 
-function NuovoCliente({
-  onChiudi,
-  prezzoDefault,
-}: {
-  onChiudi: () => void;
-  prezzoDefault: number;
-}) {
+function NuovoCliente({ onChiudi }: { onChiudi: () => void }) {
   // Acceso di default: quasi sempre si vuole che la persona possa prenotarsi
   // da sola. Chi non ha un'email si toglie la spunta.
   const [conAccesso, setConAccesso] = useState(true);
@@ -868,17 +683,6 @@ function NuovoCliente({
               type="text"
               placeholder="Obiettivo, infortuni…"
             />
-          </div>
-          <div className="field">
-            <label htmlFor="nuovoPrezzo">Tariffa</label>
-            <input
-              id="nuovoPrezzo"
-              name="prezzo"
-              type="text"
-              inputMode="decimal"
-              placeholder={inEuro(prezzoDefault).replace(" €", "")}
-            />
-            <span className="hint">Vuoto = tariffa predefinita.</span>
           </div>
         </div>
 

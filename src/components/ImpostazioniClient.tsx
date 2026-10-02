@@ -7,7 +7,6 @@ import { DAYS_S, addGiorni, ddmm, p2 } from "@/lib/date";
 import { componiMessaggio, destinatariSettimana } from "@/lib/messaggio";
 import {
   TEMPLATE_DEFAULT,
-  inEuro,
   type Cliente,
   type Config,
   type Sessione,
@@ -37,9 +36,6 @@ export default function ImpostazioniClient({
   const [copiato, setCopiato] = useState(false);
   const link =
     typeof window === "undefined" ? "" : `${window.location.origin}/prenota/${slug}`;
-  const [prezzoTesto, setPrezzoTesto] = useState(
-    inEuro(config.prezzoDefault).replace(" €", "")
-  );
 
   const ore: number[] = [];
   for (let h = 5; h <= 23; h++) ore.push(h);
@@ -131,26 +127,6 @@ export default function ImpostazioniClient({
           </div>
         </div>
 
-        <div className="field">
-          <label htmlFor="cfgPrezzo">Tariffa di un allenamento</label>
-          <input
-            id="cfgPrezzo"
-            name="prezzoDefault"
-            type="text"
-            inputMode="decimal"
-            value={prezzoTesto}
-            onChange={(e) => {
-              setPrezzoTesto(e.target.value);
-              setSalvato(false);
-            }}
-          />
-          <span className="hint">
-            In euro. Vale per chi non ha una tariffa sua: quella si mette sulla scheda del
-            singolo cliente. Cambiandola, gli allenamenti già fatti restano al prezzo di
-            allora.
-          </span>
-        </div>
-
         <h2 style={{ fontSize: 16, marginTop: 6 }}>Prenotazioni</h2>
         <p className="hint" style={{ marginTop: -4 }}>
           Le regole di chi si prenota da solo. <strong>Quando</strong> si può prenotare lo
@@ -239,23 +215,23 @@ export default function ImpostazioniClient({
             type="button"
             role="switch"
             aria-checked={bozza.creditoObbligatorio}
-            aria-label="Si prenota solo con credito"
+            aria-label="Si prenota solo con lezioni a disposizione"
             className="switch"
             onClick={() => campo("creditoObbligatorio", !bozza.creditoObbligatorio)}
           >
             <span className="pomello" />
           </button>
           <div className="testo">
-            <strong>Si prenota solo con credito</strong>
+            <strong>Si prenota solo con lezioni a disposizione</strong>
             <span className={`stato ${bozza.creditoObbligatorio ? "acceso" : ""}`}>
               {bozza.creditoObbligatorio
-                ? "Acceso: dal link pubblico prenota solo chi ha già versato abbastanza."
-                : "Spento: dal link pubblico si prenota anche senza avere credito."}
+                ? "Acceso: dal link pubblico prenota solo chi ha ancora lezioni."
+                : "Spento: dal link pubblico si prenota anche a lezioni finite."}
             </span>
             <span className="hint">
               {bozza.creditoObbligatorio
-                ? "Il credito lo carichi tu dalla scheda del cliente, col tasto «Credito». Tu resti libero di mettere chiunque in agenda a mano."
-                : "Acceso, chi non ha credito vede gli orari ma non può prenderli."}
+                ? "Le lezioni le carichi tu dalla scheda del cliente, col tasto «Lezioni». Tu resti libero di mettere chiunque in agenda a mano, anche a lezioni finite."
+                : "Acceso, chi ha finito le lezioni vede gli orari ma non può prenderli."}
             </span>
           </div>
         </div>

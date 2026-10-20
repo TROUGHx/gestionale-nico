@@ -1287,3 +1287,91 @@ export async function aggiornaTrainer(
   revalidatePath("/", "layout");
   return "ok";
 }
+
+/* ---------------- abbonamenti del trainer ---------------- */
+
+/** "12,99" oppure "12.99" oppure "€ 13" in centesimi; null se non e' un importo. */
+function centesimi(v: FormDataEntryValue | null): number | null {
+  const s = String(v ?? "").replace(/[€\s]/g, "").replace(",", ".");
+  if (!s) return 0;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0 || n > 100000) return null;
+  return Math.round(n * 100);
+}
+
+function dataOppureNull(v: FormDataEntryValue | null): string | null {
+  const s = String(v ?? "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
+/** Crea l'abbonamento se manca l'id, altrimenti lo aggiorna. */
+export async function salvaAbbonamento(
+  _stato: string | null,
+  form: FormData
+): Promise<string> {
+  const { trainerId } = await sessioneCorrente();
+  const aid = testo(form.get("id"), 40);
+  const nome = testo(form.get("nome"), 80);
+  const costo = centesimi(form.get("costo"));
+  const periodo = form.get("periodo") === "anno" ? "anno" : "mese";
+  const rinnovo = dataOppureNull(form.get("rinnovo"));
+  const nota = testo(form.get("nota"), 300);
+
+  let link = testo(form.get("link"), 300);
+  // Un indirizzo scritto senza https:// aprirebbe una pagina del gestionale.
+  if (link && !/^https?:\/\//i.test(link)) link = `https://${link}`;
+
+  if (!nome) return "Scrivi il nome dell'app.";
+  if (costo === null) return "Controlla il costo: per esempio 12,99.";
+
+  if (aid) {
+    await sql()`
+      update abbonamenti set nome = ${nome}, costo = ${costo}, periodo = ${periodo},
+             rinnovo = ${rinnovo}, link = ${link}, nota = ${nota}
+      where id = ${aid} and trainer_id = ${trainerId}
+    `;
+  } else {
+    await sql()`
+      insert into abbonamenti (id, trainer_id, nome, costo, periodo, rinnovo, link, nota, controllato)
+      values (${id()}, ${trainerId}, ${nome}, ${costo}, ${periodo}, ${rinnovo}, ${link}, ${nota},
+              ${iso(new Date())})
+    `;
+  }
+  revalidatePath("/abbonamenti");
+  return "ok";
+}
+
+/** "Mi serve ancora": rimanda il prossimo controllo. */
+export async function confermaAbbonamento(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
+  const aid = testo(form.get("id"), 40);
+  if (!aid) return;
+  await sql()`
+    update abbonamenti set controllato = ${iso(new Date())}
+    where id = ${aid} and trainer_id = ${trainerId}
+  `;
+  revalidatePath("/abbonamenti");
+}
+
+/** Segna l'abbonamento come tolto, oppure lo rimette fra gli attivi. */
+export async function disdiciAbbonamento(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
+  const aid = testo(form.get("id"), 40);
+  if (!aid) return;
+  const oggi = iso(new Date());
+  const riattiva = form.get("riattiva") === "1";
+  await sql()`
+    update abbonamenti
+    set disdetto = ${riattiva ? null : oggi}, controllato = ${oggi}
+    where id = ${aid} and trainer_id = ${trainerId}
+  `;
+  revalidatePath("/abbonamenti");
+}
+
+export async function eliminaAbbonamento(form: FormData) {
+  const { trainerId } = await sessioneCorrente();
+  const aid = testo(form.get("id"), 40);
+  if (!aid) return;
+  await sql()`delete from abbonamenti where id = ${aid} and trainer_id = ${trainerId}`;
+  revalidatePath("/abbonamenti");
+}

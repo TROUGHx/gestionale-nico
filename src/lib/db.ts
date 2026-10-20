@@ -724,3 +724,40 @@ export async function leggiRiepilogoTrainer(): Promise<Record<string, { clienti:
   for (const r of s) tocca(String(r.trainer_id)).sedute = Number(r.n);
   return out;
 }
+
+export type Abbonamento = {
+  id: string;
+  nome: string;
+  /** In centesimi, per il periodo indicato. */
+  costo: number;
+  periodo: "mese" | "anno";
+  /** Un giorno di rinnovo qualsiasi, anche passato: il prossimo si ricava da qui. */
+  rinnovo: string | null;
+  link: string;
+  nota: string;
+  /** L'ultima volta che il trainer ha confermato che gli serve ancora. */
+  controllato: string;
+  /** Quando l'ha tolto, oppure null se e' ancora attivo. */
+  disdetto: string | null;
+};
+
+/** Gli abbonamenti del trainer, attivi e tolti. */
+export async function leggiAbbonamenti(trainerId: string): Promise<Abbonamento[]> {
+  const sql = client();
+  const righe = (await sql`
+    select id, nome, costo, periodo, rinnovo, link, nota, controllato, disdetto
+    from abbonamenti where trainer_id = ${trainerId}
+    order by lower(nome)
+  `) as Record<string, unknown>[];
+  return righe.map((r) => ({
+    id: String(r.id),
+    nome: String(r.nome ?? ""),
+    costo: Number(r.costo ?? 0),
+    periodo: r.periodo === "anno" ? "anno" : "mese",
+    rinnovo: r.rinnovo ? soloData(r.rinnovo) : null,
+    link: String(r.link ?? ""),
+    nota: String(r.nota ?? ""),
+    controllato: soloData(r.controllato),
+    disdetto: r.disdetto ? soloData(r.disdetto) : null,
+  }));
+}

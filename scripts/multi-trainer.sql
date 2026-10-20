@@ -100,3 +100,24 @@ set prezzo = coalesce(
   3000
 )
 where sc.prezzo is null;
+
+-- Gli abbonamenti del trainer stesso (app, servizi, programmi): servono solo a
+-- tenerli sott'occhio e ricordarsi di togliere quelli che non usa piu'. Il
+-- costo e' in centesimi come il resto dei soldi; periodo e' 'mese' o 'anno'.
+-- controllato e' l'ultima volta che ha confermato che gli serve ancora;
+-- disdetto, quando l'ha tolto: la riga resta per sapere quanto risparmia.
+create table if not exists abbonamenti (
+  id          text        primary key,
+  trainer_id  text        not null references trainer (id) on delete cascade,
+  nome        text        not null,
+  costo       int         not null default 0,
+  periodo     text        not null default 'mese',
+  rinnovo     date,
+  link        text        not null default '',
+  nota        text        not null default '',
+  controllato date        not null default current_date,
+  disdetto    date,
+  creato      timestamptz not null default now()
+);
+
+create index if not exists abbonamenti_trainer_idx on abbonamenti (trainer_id);

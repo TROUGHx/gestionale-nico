@@ -389,10 +389,3 @@ a{color:inherit}
 .blocco{display:block;border-radius:7px;background:var(--line);opacity:.65;animation:respiro 1.4s ease-in-out infinite}
 @keyframes respiro{0%,100%{opacity:.35}50%{opacity:.7}}
 @media (prefers-reduced-motion:reduce){.blocco{animation:none;opacity:.5}}
-
-/* ---------- abbonamenti ---------- */
-.abb-totali{display:flex;flex-wrap:wrap;gap:12px 28px;padding:13px 16px;margin-bottom:14px}
-.abb-totali>div{display:flex;flex-direction:column;gap:2px}
-.abb-totali strong{font-size:20px;font-weight:600;color:var(--ink)}
-.abb-totali .risparmio{color:var(--wa)}
-.clientcard .cn a{color:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-strong)}

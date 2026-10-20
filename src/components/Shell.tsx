@@ -8,7 +8,6 @@ const VOCI = [
   { href: "/", label: "Agenda" },
   { href: "/clienti", label: "Clienti" },
   { href: "/richieste", label: "Richieste" },
-  { href: "/abbonamenti", label: "Abbonamenti" },
   { href: "/impostazioni", label: "Impostazioni" },
 ];
 
